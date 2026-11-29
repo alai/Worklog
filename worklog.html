@@ -395,6 +395,9 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 .bk-row .mini.arm{border-color:var(--warn);color:var(--warn);background:var(--warn-bg)}
 #toast{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);background:var(--ink);color:var(--on);padding:8px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:90vw}
 #toast.show{opacity:1}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:14px;padding-right:8px}
+#toast button{all:unset;cursor:pointer;font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:2px 8px;border-radius:5px}
+#toast button:hover{background:rgba(127,127,127,.25)}
 @media (max-width:900px){main{flex-direction:column}#side{flex:none;max-width:none;border-left:0;border-top:1px solid var(--line)}.cols,.cols.only-todo,.cols.only-wait{grid-template-columns:1fr}.rail{flex-direction:row;justify-content:center;min-height:0;padding:6px 0}.rail .rail-name{writing-mode:horizontal-tb}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -1102,7 +1105,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.39';
+const APP_VERSION = '0.40';
 // 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
 // 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
 const THEMES = { light: 'Light', dark: 'Dark' };
@@ -1120,10 +1123,12 @@ let navCur = null, navIdx = null;   // 键盘导航的焦点：Journal 记块的
 let saveTimer = null, saving = Promise.resolve(), loadInfo = '';
 let workspaceLock = null, openingWorkspace = false, lockedOut = false;   // lockedOut：另一个标签页占着这个工作区
 
-function toast(msg) {
+function toast(msg, act) {   // act：[按钮文字, 回调]，带按钮时停留久一点
   if (!msg) return;
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 2600);
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('act', !!act);
+  if (act) { const b = el('button', null, act[0]); b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { t.classList.remove('show'); act[1](); }; t.appendChild(b); }
+  t.classList.add('show');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), act ? 6000 : 2600);
 }
 function banner(msg, actions) {
   const b = $('#banner'); b.textContent = '';
@@ -1137,6 +1142,7 @@ function banner(msg, actions) {
 function touch(immediate, date) {
   if (readOnly) return;
   dirty.add(date || cur);
+  if (immediate) histMark(date || cur);   // 打字时不记；离开编辑、结构性操作时记一步
   $('#saved').textContent = 'editing';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, immediate ? 0 : 400);
@@ -1164,12 +1170,53 @@ function flush() {
 }
 function conflict(date) {
   banner(`data/${date}.md was changed outside the app while you have unsaved edits.`, [
-    ['Load disk version', async () => { banner(); dirty.delete(date); await reloadPage(date); }],
+    ['Load disk version', async () => { banner(); dirty.delete(date); await reloadPage(date); }],   // reloadPage 会让这一页的撤销历史作废
     ['Keep mine', () => { banner(); force.add(date); flush(); }]
   ]);
 }
+// ---- 撤销 / 重做：每一步存被改动的那几页改动前后的文本，撤销时原样装回去再保存 ----
+const H = { undo: [], redo: [], shadow: new Map(), pend: new Set(), timer: 0, label: null, offer: null, busy: false, MAX: 100 };
+function histNote(label, offer) { H.label = label; H.offer = offer || null; }   // 给下一步起名；offer 是提示条文字，有它就带 Undo 按钮
+function histMark(date) { if (H.busy) return; H.pend.add(date); clearTimeout(H.timer); H.timer = setTimeout(histCommit, 0); }   // 同一次操作里的几次改动合成一步
+function histCommit() {
+  clearTimeout(H.timer);
+  const pages = new Map();
+  for (const d of H.pend) {
+    ensureIds(S, today(), d);   // 和保存时一样先补 ID，否则撤销会把后来补上的 ID 弄丢
+    const now = serializePage(S, d), was = H.shadow.has(d) ? H.shadow.get(d) : '';
+    if (now !== was) { pages.set(d, { before: was, after: now }); H.shadow.set(d, now); }
+  }
+  H.pend.clear();
+  const label = H.label || 'edit', offer = H.offer; H.label = H.offer = null;
+  if (!pages.size) return;
+  H.undo.push({ label, pages }); if (H.undo.length > H.MAX) H.undo.shift(); H.redo.length = 0;
+  if (offer) toast(offer, ['Undo', () => undoStep(false)]);
+}
+function histForget(date, text) {   // 磁盘上的版本被重新读入：以它为准，涉及这一页的历史作废
+  H.shadow.set(date, text);
+  const keep = (st) => !st.pages.has(date); H.undo = H.undo.filter(keep); H.redo = H.redo.filter(keep);
+}
+function undoStep(redo) {
+  if (H.pend.size) histCommit();
+  if (readOnly) return toast('This workspace is read-only');
+  const from = redo ? H.redo : H.undo, st = from.pop();
+  if (!st) return toast(redo ? 'Nothing to redo' : 'Nothing to undo');
+  H.busy = true; let focus = null;
+  for (const [d, v] of st.pages) {
+    const text = redo ? v.after : v.before, had = new Set(serializePage(S, d).match(new RegExp(`\\(\\(${ID_RE}\\)\\)`, 'g')) || []);
+    loadPage(S, d, text, today()); H.shadow.set(d, text); dirty.add(d);
+    if (!focus) walk(S.pages[d] || [], (b) => { if (!focus && b.id && !had.has(`((${b.id}))`) && b.type !== 'raw') focus = { d, key: b.key }; });   // 回来的那条：选中它
+  }
+  settle(S, today()); bump(S); H.busy = false;
+  (redo ? H.undo : H.redo).push(st);
+  clearTimeout(saveTimer); flush(); updateIssues();
+  const d = focus ? focus.d : [...st.pages.keys()][0];
+  if (view === 'journal' || focus) { const k = focus && focus.key; (d === cur && view === 'journal' ? (render(), Promise.resolve()) : go(d)).then(() => { if (k) { navCur = k; markCur(); } }); } else { drawNav(); drawView(); }
+  toast(`${redo ? 'Redid' : 'Undid'}: ${st.label} · ${shortDate(d)}`, redo ? null : ['Redo', () => undoStep(true)]);
+}
 async function reloadPage(date) {
-  loadPage(S, date, await FS.read(date), today());
+  const disk = await FS.read(date); histForget(date, disk);
+  loadPage(S, date, disk, today());
   settle(S, today());
   if (view !== 'journal') drawView(); else if (date === cur) render();
   updateIssues();
@@ -1201,7 +1248,7 @@ function exportLine(line, roam, ix) {   // 一行正文换成目标格式；代�
     if (esc1) return esc1.slice(1);
     if (pj) { const path = ix.P[pj] ? projectPath(ix.P, pj) : pjName; return roam ? `[[${path.split(' / ').join('/')}]]` : path; }
     if (rec) return ix.byId[rec] ? '“' + refText(ix.byId[rec]) + '”' : '“unknown record”';
-    if (person) { const n = person.slice(1).replace(/[{}]/g, ''); return roam ? `[[${n}]]` : '@' + n; }
+    if (person) { const n = person.slice(1).replace(/[{}]/g, ''); return roam ? `[[@${n}]]` : '@' + n; }   // Roam 里人名页面带 @ 前缀，和普通页面区分
     const n = kind.slice(1).replace(/[{}]/g, ''); return roam ? (/\s/.test(n) ? `#[[${n}]]` : '#' + n) : '#' + n;
   }).replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, (all, d) => (roam ? roamDate(d) : d)));
 }
@@ -1413,7 +1460,7 @@ function drawRow(b, parent, ix) {
   } else if (b.type !== 'raw' && !locked) {
     const x = el('button', 'mini del', '×'); tip(x, 'Delete block');
     x.onmousedown = (e) => e.preventDefault();
-    x.onclick = () => { const r = deleteBlock(S, b.key, today()); toast(r.msg); if (r.ok) { touch(true); render(); } };
+    x.onclick = () => { const r = deleteBlock(S, b.key, today()); if (!r.ok) return toast(r.msg); histNote('delete record', r.msg || 'Record deleted'); touch(true); render(); };
     row.appendChild(x);
   }
   return row;
@@ -1503,7 +1550,7 @@ function onKey(e, b, ta) {
     const order = flat(S, cur).filter((x) => x.type !== 'raw'), i = order.indexOf(b);
     if (!hasContent(b) || b.type === 'head') {
       if (order.length === 1) { e.preventDefault(); return; }
-      const r = deleteBlock(S, b.key, today()); toast(r.msg);
+      const r = deleteBlock(S, b.key, today()); if (r.ok) histNote('delete record', hasContent(b) || b.type === 'head' ? r.msg || 'Record deleted' : null); else toast(r.msg);
       if (r.ok && !r.soft) { const t = [order[i - 1], ...order.slice(i + 1)].find((x) => x && find(S, x.key)); return done(t && t.key, null); }
       e.preventDefault(); return;
     }
@@ -1521,6 +1568,14 @@ function jumpDay(dir) {   // 跳到前 / 后一个有记录的日子，中间的
   const d = dir < 0 ? days[days.length - 1] : days[0];
   if (d) go(d); else toast(dir < 0 ? 'No earlier days with records' : 'No later days with records');
 }
+// Cmd/Ctrl+Z 撤销、Cmd/Ctrl+Shift+Z（或 Ctrl+Y）重做；正在输入时交给浏览器自己逐字撤销
+window.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
+  const z = e.code === 'KeyZ', y = e.code === 'KeyY' && e.ctrlKey && !e.metaKey;
+  if (!z && !y) return;
+  const a = document.activeElement; if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT')) return;
+  e.preventDefault(); undoStep(y || e.shiftKey);
+}, true);
 function moveDir(e) {
   if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.isComposing) return 0;
   return e.key === 'ArrowUp' || e.code === 'KeyK' ? -1 : e.key === 'ArrowDown' || e.code === 'KeyJ' ? 1 : 0;
@@ -1530,7 +1585,7 @@ function moveBlock(key, dir) {
   const loc = find(S, key);
   if (readOnly || !loc || lockedBlock(loc.b, stats(S, today()))) return false;
   if (!move(S, key, dir)) { toast(dir < 0 ? 'Already first in this group' : 'Already last in this group'); return false; }
-  touch(true); return true;
+  histNote('move record'); touch(true); return true;
 }
 // 拖动圆点调整顺序，规则和键盘移动一样
 function dragBullet(bul, b) {
@@ -1547,7 +1602,9 @@ function dragBullet(bul, b) {
       line.hidden = true; node.classList.remove('dragging'); document.body.classList.remove('reordering');
       if (!ok || !on) return;
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // 先把正在编辑的文字提交
-      if (moveBlock_(b.key, before)) { navCur = b.key; render(); }
+      if (b.children.length) histNote('move group', 'Moved with ' + countAll(b.children) + ' inside');   // 拖动整组：给 Undo
+      else histNote('move record');
+      if (moveBlock_(b.key, before)) { navCur = b.key; render(); } else histNote(null);
     };
     const mv = (ev) => {
       if (!on && Math.abs(ev.clientY - y0) < 4) return;
@@ -1617,8 +1674,8 @@ function checkAc(b, ta) {
     items.push({ act, id: p.id, title: projectPath(P, p.id), sub: { ref: 'Insert reference', head: 'Use as project heading', wrap: 'Move this block into the project' }[act] });
   }
   if (q && !exact && atStart) {
-    if (ctx && P[ctx]) items.push({ act: 'branch', ctx, title: `New branch of ${P[ctx].name}`, sub: `“${q}”`, create: true });
-    items.push({ act: 'proj', title: 'New project', sub: `“${q}”`, create: true });
+    if (ctx && P[ctx]) items.push({ act: 'branch', ctx, name: q, title: `New branch of ${P[ctx].name}`, sub: `“${q}”`, create: true });
+    items.push({ act: 'proj', name: q, title: 'New project', sub: `“${q}”`, create: true });
   }
   if (!items.length) return closeAc();
   ac = { key: b.key, start, items, sel: 0 };
@@ -1668,7 +1725,7 @@ function applyAc(ta) {
     b.text = (head + tail).replace(/^\s+/, ''); pos = 0;
     if (it.act === 'head') { b.type = 'head'; b.proj = it.id; b.text = ''; b.status = null; bump(S); const nb = newAfter(S, b.key); touch(true); return render(nb.key, 0); }
     if (it.act === 'wrap') toast(wrapInProject(S, b.key, it.id).msg);
-    else createProject(S, b.key, it.sub, it.act, it.ctx);
+    else createProject(S, b.key, it.name, it.act, it.ctx);   // 用原名：sub 只是菜单里加了引号的显示文字
   }
   touch(true); render(b.key, pos);
 }
@@ -1771,7 +1828,8 @@ async function start() {
   else banner(readOnly ? 'This workspace is open in another tab. This tab is read-only.' : '');
   S = newState();
   let n = 0;
-  for (const [date, text] of pairs) { if (loadPage(S, date, text, today()).needsWrite) back.push(date); }
+  H.undo = []; H.redo = []; H.shadow = new Map();
+  for (const [date, text] of pairs) { H.shadow.set(date, text); if (loadPage(S, date, text, today()).needsWrite) back.push(date); }
   settle(S, today());
   eachBlock(S, () => n++);
   const t2 = performance.now();
@@ -1955,8 +2013,10 @@ function listInto(root, list, ix, o) {
 
 // ---- 项目生命线（文字）----
 function life(id) {
-  const r = setLife(S, id, today());
+  const was = stats(S, today()).N[id], r = setLife(S, id, today());
   if (!r.ok) return toast(r.msg);
+  const now = stats(S, today()).N[id], what = now && now.life ? now.status : 'reopened';   // archived（项目）/ completed（分支）
+  histNote(`${was ? was.name : 'project'} ${what}`, `${was ? was.name : 'Project'} ${what}`);   // 影响面大：提示里给 Undo
   touch(true, r.page); drawNav(); drawView();
 }
 function foldBtn(folded) {
@@ -2271,7 +2331,7 @@ function markCur() {   // 重画之后把焦点标回去
 }
 const KEYS = [
   ['Move', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J  Ctrl+J', 'Next project heading'], ['Shift+K  Ctrl+K', 'Previous project heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the visible screen'], ['Alt+Shift+↑↓  Alt+Shift+J/K', 'Move record within its group (journal; or drag its dot)']]],
-  ['Act', [['Enter', 'Edit record · fold or unfold heading'], ['Esc', 'Leave editing · clear focus'], ['O', 'Open record in journal · open project page'], ['R', 'Show records that reference this one (↩)'], ['P', 'Group by project (Working, tags)'], ['E', 'Events only: hide todo, wait and done records (project page)'], ['Z', 'Collapse or expand all (journal, projects, groups)'], ['S', 'Reverse time order'], ['F', 'Collapse or expand sidebar'], ['/', 'Search'], ['H  L  ←  →', 'Previous · next day (journal)'], ['Shift+H  Shift+L', 'Previous · next day with records (journal)'], ['T', 'Today (journal)'], ['Y', 'Copy page or selected block as text (journal)'], ['T  W', 'TODO or WAIT full width · again for both columns (Working)'], ['D', 'Pick a date (journal)'], ['?', 'This help']]],
+  ['Act', [['Enter', 'Edit record · fold or unfold heading'], ['Esc', 'Leave editing · clear focus'], ['O', 'Open record in journal · open project page'], ['R', 'Show records that reference this one (↩)'], ['P', 'Group by project (Working, tags)'], ['E', 'Events only: hide todo, wait and done records (project page)'], ['Z', 'Collapse or expand all (journal, projects, groups)'], ['S', 'Reverse time order'], ['F', 'Collapse or expand sidebar'], ['/', 'Search'], ['H  L  ←  →', 'Previous · next day (journal)'], ['Shift+H  Shift+L', 'Previous · next day with records (journal)'], ['T', 'Today (journal)'], ['Y', 'Copy page or selected block as text (journal)'], ['Cmd+Z  Cmd+Shift+Z', 'Undo · redo (Ctrl on Windows; while typing it undoes text)'], ['T  W', 'TODO or WAIT full width · again for both columns (Working)'], ['D', 'Pick a date (journal)'], ['?', 'This help']]],
   ['Go to', NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label])],
   ['While editing', [['Ctrl/Cmd+Enter', 'Cycle none → TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent (journal)'], ['[[', 'Project menu (journal)'], ['@  #', 'Suggest existing names and tags'], ['((', 'Reference another record'], ['/date', 'Insert a date from the calendar']]]
 ];

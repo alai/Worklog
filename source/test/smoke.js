@@ -150,6 +150,18 @@
     const paired = ta.value + ' @' + ta.selectionStart, menu = !q('#ac').hidden;
     typeCh('A'); typeCh('I'); const over1 = hit(']'), over2 = hit(']');
     log.push('pair: ' + paired + ' menu=' + menu + ' | after AI + ]]: ' + ta.value + ' @' + ta.selectionStart + ' typeover=' + over1 + ',' + over2);
+    { // [[ 菜单里新建项目：名字不能带上菜单显示用的引号
+      ta.blur(); await sleep(30); q('#add').click(); ta = act(); typeCh('['); typeCh('['); for (const ch of 'Fresh Plan') typeCh(ch);
+      const items = qa('#ac .ac-item').map((x) => x.textContent), ci = qa('#ac .ac-item').findIndex((x) => x.classList.contains('create') && /New project/.test(x.textContent));
+      for (let i = 0; i < 30 && !qa('#ac .ac-item')[ci].classList.contains('on'); i++) hit('ArrowDown'); hit('Enter'); await sleep(30);
+      const pj = Object.values(projects(S)).find((x) => /Fresh Plan/.test(x.name));
+      log.push('create project from [[ menu: menu=' + JSON.stringify(items.slice(-1)) + ' name=' + JSON.stringify(pj && pj.name) + ' file has ' + JSON.stringify((serializePage(S, cur).match(/\[\[PJ\/[^\]]*Fresh Plan[^\]]*\]\]/) || [''])[0]));
+      if (act().blur) act().blur(); await sleep(30);
+      { // 改名：直接改项目声明那一行的文字（修掉以前误加的引号就靠它）
+        await go(cur, pj && S.pages[cur].find((x) => x.id === pj.id).key); const t2 = act(); t2.value = 'Fresh Plan Renamed'; t2.dispatchEvent(new Event('input')); t2.blur(); await sleep(30);
+        log.push('rename project by editing its line: name=' + JSON.stringify(projects(S)[pj.id].name) + ' file has ' + JSON.stringify((serializePage(S, cur).match(/\[\[PJ\/[^\]]*Fresh Plan[^\]]*\]\][^\n]*/) || [''])[0].replace(/\(\([^)]*\)\)/g, '((ID))')));
+      }
+    }
     ta.value = ''; ta.setSelectionRange(0, 0); typeCh('['); typeCh('['); const bs = hit('Backspace'); log.push('pair backspace: prevented=' + bs + ' value="' + ta.value + '"');
     ta.value = ''; ta.dispatchEvent(new Event('input')); ta.blur();
     // sort order toggles
@@ -389,6 +401,37 @@
       kb('Y', true); await sleep(30); const t2 = q('#toast').textContent, c2 = got[got.length - 1];
       log.push('copy as text: toast="' + t1 + '" btn=' + q('#copy').classList.contains('done') + ' text=' + JSON.stringify(c1.text) + ' html has <ul>=' + /<ul>/.test(c1.html) + ' <code>=' + /<code>/.test(c1.html));
       log.push('copy for roam (Shift+Y): toast="' + t2 + '" text=' + JSON.stringify(c2.text) + ' help lists Shift+Y=' + /Shift\+Y/.test(q('#help').textContent));
+      log.push('roam people and tags: ' + exportLine('meet @Mandy and @{Li Wei} about #ops #{road map} on [[2026-11-24]]', true, index(S)) + ' | text: ' + exportLine('meet @Mandy and @{Li Wei} about #ops #{road map}', false, index(S)));
+    }
+    // ---- 撤销 / 重做 ----
+    { const z = (shift, target) => { const ev = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, shiftKey: !!shift, bubbles: true, cancelable: true }); (target || document.body).dispatchEvent(ev); return ev.defaultPrevented; };
+      await go('2031-07-08'); q('#add').click(); let ta = act();
+      for (const t of ['undo-A', 'undo-B', 'undo-C']) { ta = act(); ta.value = t; ta.dispatchEvent(new Event('input')); if (t !== 'undo-C') ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }
+      act().blur(); await sleep(60); await saving; H.undo.length = 0; H.redo.length = 0;
+      const texts = () => S.pages[cur].filter((b) => /^undo-/.test(b.text)).map((b) => b.text).join(',');
+      const fileNow = () => (__store.get(cur + '.md') || { text: '' }).text;
+      const rowOf = (t) => qa('#editor .row').find((r) => r.querySelector('.view') && r.querySelector('.view').textContent === t);
+      const idB = S.pages[cur].find((b) => b.text === 'undo-B').id;
+      // 1. 点 x 删除，提示条里有 Undo，点它恢复，ID 不变，文件也回来
+      rowOf('undo-B').querySelector('.del').click(); await sleep(30); await saving;
+      const t1 = texts(), toastTxt = q('#toast').firstChild && q('#toast').firstChild.textContent, btn = q('#toast button') && q('#toast button').textContent, fileGone = !fileNow().includes('undo-B');
+      q('#toast button').click(); await sleep(60); await saving;
+      const t2 = texts(), sameId = (S.pages[cur].find((b) => b.text === 'undo-B') || {}).id === idB, fileBack = fileNow().includes('undo-B ((' + idB + '))'), sel = (q('#editor .row.cur .view') || {}).textContent, redoBtn = q('#toast button') && q('#toast button').textContent;
+      log.push('undo delete: ' + t1 + ' toast="' + toastTxt + '" button=' + btn + ' file without B=' + fileGone + ' | Undo -> ' + t2 + ' same id=' + sameId + ' file back=' + fileBack + ' selected="' + sel + '" toast=' + JSON.stringify(q('#toast').firstChild.textContent.replace(/\d{2}-\d{2}|\d{4}-\d{2}-\d{2}/, 'DATE')) + ' button=' + redoBtn);
+      // 2. 键盘：选中状态下移动一条，Cmd+Z 撤销、Cmd+Shift+Z 重做；普通操作不弹 Undo
+      const kb = (k, o = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }, o)));
+      navCur = S.pages[cur].find((b) => b.text === 'undo-A').key; markCur(); q('#toast').classList.remove('show');
+      kb('Ô', { code: 'KeyJ', altKey: true, shiftKey: true }); await sleep(20); const m1 = texts(), noOffer = !q('#toast').classList.contains('act') || !q('#toast').classList.contains('show');
+      const zp = z(false); await sleep(40); const m2 = texts(); z(true); await sleep(40); const m3 = texts(); z(false); await sleep(40); const m4 = texts();
+      log.push('undo keys: move -> ' + m1 + ' (no Undo offered=' + noOffer + ') | Cmd+Z prevented=' + zp + ' -> ' + m2 + ' | Cmd+Shift+Z -> ' + m3 + ' | Cmd+Z -> ' + m4);
+      // 3. 编辑一条记录的文字算一步；正在输入时 Cmd+Z 交给浏览器
+      const bA = S.pages[cur].find((b) => b.text === 'undo-A'); render(bA.key, 0); ta = act(); ta.value = 'undo-A edited'; ta.dispatchEvent(new Event('input'));
+      const zIn = z(false, ta); ta.blur(); await sleep(40); const e1 = texts(); z(false); await sleep(40); const e2 = texts();
+      log.push('undo text edit: Cmd+Z while typing taken by app=' + zIn + ' | after blur ' + e1 + ' -> Cmd+Z -> ' + e2);
+      // 4. 磁盘上的版本被重新读入后，这一页的历史作废；空历史时提示
+      await reloadPage(cur); const left = H.undo.filter((st) => st.pages.has(cur)).length; H.undo.length = 0; z(false); await sleep(20);
+      log.push('undo after reload from disk: steps left for page=' + left + ' | empty -> toast="' + q('#toast').textContent + '"');
+      if (act().blur) act().blur();
     }
     // ---- 翻日快捷键 ----
     { const kb = (key, o = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code: o.code || (key.length === 1 ? 'Key' + key.toUpperCase() : key), shiftKey: !!o.shift, bubbles: true, cancelable: true }));

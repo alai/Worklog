@@ -123,8 +123,10 @@ function listInto(root, list, ix, o) {
 
 // ---- 项目生命线（文字）----
 function life(id) {
-  const r = setLife(S, id, today());
+  const was = stats(S, today()).N[id], r = setLife(S, id, today());
   if (!r.ok) return toast(r.msg);
+  const now = stats(S, today()).N[id], what = now && now.life ? now.status : 'reopened';   // archived（项目）/ completed（分支）
+  histNote(`${was ? was.name : 'project'} ${what}`, `${was ? was.name : 'Project'} ${what}`);   // 影响面大：提示里给 Undo
   touch(true, r.page); drawNav(); drawView();
 }
 function foldBtn(folded) {
@@ -439,7 +441,7 @@ function markCur() {   // 重画之后把焦点标回去
 }
 const KEYS = [
   ['Move', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J  Ctrl+J', 'Next project heading'], ['Shift+K  Ctrl+K', 'Previous project heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the visible screen'], ['Alt+Shift+↑↓  Alt+Shift+J/K', 'Move record within its group (journal; or drag its dot)']]],
-  ['Act', [['Enter', 'Edit record · fold or unfold heading'], ['Esc', 'Leave editing · clear focus'], ['O', 'Open record in journal · open project page'], ['R', 'Show records that reference this one (↩)'], ['P', 'Group by project (Working, tags)'], ['E', 'Events only: hide todo, wait and done records (project page)'], ['Z', 'Collapse or expand all (journal, projects, groups)'], ['S', 'Reverse time order'], ['F', 'Collapse or expand sidebar'], ['/', 'Search'], ['H  L  ←  →', 'Previous · next day (journal)'], ['Shift+H  Shift+L', 'Previous · next day with records (journal)'], ['T', 'Today (journal)'], ['Y', 'Copy page or selected block as text (journal)'], ['T  W', 'TODO or WAIT full width · again for both columns (Working)'], ['D', 'Pick a date (journal)'], ['?', 'This help']]],
+  ['Act', [['Enter', 'Edit record · fold or unfold heading'], ['Esc', 'Leave editing · clear focus'], ['O', 'Open record in journal · open project page'], ['R', 'Show records that reference this one (↩)'], ['P', 'Group by project (Working, tags)'], ['E', 'Events only: hide todo, wait and done records (project page)'], ['Z', 'Collapse or expand all (journal, projects, groups)'], ['S', 'Reverse time order'], ['F', 'Collapse or expand sidebar'], ['/', 'Search'], ['H  L  ←  →', 'Previous · next day (journal)'], ['Shift+H  Shift+L', 'Previous · next day with records (journal)'], ['T', 'Today (journal)'], ['Y', 'Copy page or selected block as text (journal)'], ['Cmd+Z  Cmd+Shift+Z', 'Undo · redo (Ctrl on Windows; while typing it undoes text)'], ['T  W', 'TODO or WAIT full width · again for both columns (Working)'], ['D', 'Pick a date (journal)'], ['?', 'This help']]],
   ['Go to', NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label])],
   ['While editing', [['Ctrl/Cmd+Enter', 'Cycle none → TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent (journal)'], ['[[', 'Project menu (journal)'], ['@  #', 'Suggest existing names and tags'], ['((', 'Reference another record'], ['/date', 'Insert a date from the calendar']]]
 ];
