@@ -24,6 +24,7 @@ ${r('core.js')}
 ${r('fs.js')}
 ${r('app.js')}
 ${r('views.js')}
+${r('cards.js')}
 ${r('backup.js')}</script>
 </body>
 </html>

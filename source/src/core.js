@@ -71,7 +71,7 @@ const REF_RE = new RegExp(`\\[\\[PJ\\/[^\\]|\\[]+\\|(${ID_RE})\\]\\]|\\(\\((${ID
 let cache = { S: null, ver: -1 };
 function index(S) {
   if (cache.S === S && cache.ver === S.ver) return cache;
-  const P = {}, byId = {}, tags = new Map(), refs = new Map(), byProj = new Map(), brefs = new Map();   // brefs：被 ((ID)) 引用的记录 → 引用它的记录
+  const P = {}, byId = {}, tags = new Map(), refs = new Map(), byProj = new Map(), brefs = new Map(), days = new Map();   // days：日期 → 提到它的记录；brefs：被 ((ID)) 引用的记录 → 引用它的记录
   const add = (map, k, v) => { let a = map.get(k); if (!a) map.set(k, a = []); a.push(v); };
   const go = (list, ctx, page) => {
     for (const b of list) {
@@ -84,6 +84,7 @@ function index(S) {
         // 反向链接不依赖引用方有没有 ID：刚写下、还没保存的记录也要立刻算上
         const x = scanText(b);
         for (const r of x.recs) add(brefs, r, b);
+        for (const d of x.days) add(days, d, b);   // 哪些记录提到了哪一天
         if (b.id) {
           add(byProj, ctx, b);
           for (const t of x.tags) add(tags, t, b.id);
@@ -95,21 +96,25 @@ function index(S) {
     }
   };
   for (const d in S.pages) go(S.pages[d], 'INBOX', d);
-  return (cache = { S, ver: S.ver, P, byId, tags, refs, byProj, brefs });
+  return (cache = { S, ver: S.ver, P, byId, tags, refs, byProj, brefs, days });
 }
 // 一条记录登记进索引的内容：标签、引用（项目和记录）、它引用了谁（反向链接用）
 // 同一条记录里同一个标签或引用出现几次都只登记一次，否则标签页会把这条记录列出好几遍
 const NONE = new Set();   // 共用的空集合，只读
+// 正文里的日期：2026-12-13 或 [[2026-12-13]]，前后不能紧贴字母、数字或连字符；只认真实存在的日期
+const DAY_RE = /(?<![A-Za-z0-9-])(?:\[\[)?(\d{4}-\d{2}-\d{2})(?:\]\])?(?![A-Za-z0-9-])/g;
 function scanText(b, t = b.text, id = b.id) {
-  if (!b.extParent && t.indexOf('@') < 0 && t.indexOf('#') < 0 && t.indexOf('((') < 0 && t.indexOf('[[') < 0) return { tags: NONE, refs: NONE, recs: NONE };   // 大多数记录什么都没有：不必建集合
-  const tx = maskCode(t), tags = new Set(), refs = new Set(), recs = new Set(); let m;
+  const hasDay = t.indexOf('-') >= 0 && /\d{4}-\d\d-\d\d/.test(t);   // 先看有没有连字符，多数记录不用跑正则
+  if (!hasDay && !b.extParent && t.indexOf('@') < 0 && t.indexOf('#') < 0 && t.indexOf('((') < 0 && t.indexOf('[[') < 0) return { tags: NONE, refs: NONE, recs: NONE, days: NONE };   // 大多数记录什么都没有：不必建集合
+  const tx = maskCode(t), tags = new Set(), refs = new Set(), recs = new Set(), days = hasDay ? new Set() : NONE; let m;
+  if (hasDay) { DAY_RE.lastIndex = 0; while ((m = DAY_RE.exec(tx))) if (validDate(m[1])) days.add(m[1]); }
   if (tx.indexOf('((') >= 0) { REC_RE.lastIndex = 0; while ((m = REC_RE.exec(tx))) if (m[1] !== id) recs.add(m[1]); }
   if (id) {
     TAG_RE.lastIndex = 0; while ((m = TAG_RE.exec(tx))) tags.add(m[1] + (m[2] || m[3]));
     REF_RE.lastIndex = 0; while ((m = REF_RE.exec(tx))) refs.add(m[1] || m[2]);
     if (b.extParent) refs.add(b.extParent);
   }
-  return { tags, refs, recs };
+  return { tags, refs, recs, days };
 }
 // 只改了一条记录的文字（状态、类型、位置都没变）：就地更新索引，不整体重建。5 万条记录时整体重建要几十毫秒
 function retext(S, b) {
@@ -120,7 +125,7 @@ function retext(S, b) {
   const del = (map, k, v) => { const a = map.get(k); if (!a) return; const i = a.indexOf(v); if (i >= 0) a.splice(i, 1); if (!a.length) map.delete(k); };
   const add = (map, k, v) => { let a = map.get(k); if (!a) map.set(k, a = []); if (!a.includes(v)) a.push(v); };
   const sync = (map, before, after, v) => { for (const k of before) if (!after.has(k)) del(map, k, v); for (const k of after) if (!before.has(k)) add(map, k, v); };
-  sync(cache.brefs, o.recs, n.recs, b);
+  sync(cache.brefs, o.recs, n.recs, b); sync(cache.days, o.days, n.days, b);
   if (b.id) { sync(cache.tags, o.tags, n.tags, b.id); sync(cache.refs, o.refs, n.refs, b.id); }
   b._ix = b.text; b._ixid = b.id; cache.ver = S.ver;
   if (sfresh) scache.ver = S.ver;   // 统计只看状态、日期和归属，文字不影响
@@ -555,4 +560,4 @@ function setLife(S, id, today) {
   return { ok: true, page: b.page };
 }
 
-if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, outsideCode, inCode, retext, reorder };
+if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, outsideCode, inCode, retext, reorder, scanText };

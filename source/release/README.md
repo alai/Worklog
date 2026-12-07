@@ -32,6 +32,8 @@ In the app, go to **Settings → Change folder** and select the `demo` folder. S
 - Wrap text in backticks for inline code: `` `git log @Tom` ``. Inside code, `@`, `#`, `((`, `[[` and `/date` are plain text.
 - Press `Y` (or the copy button next to the file name) to copy the journal page as text, ready to paste into email or chat. Fold or select first to copy only part of it.
 - Deleted something by mistake? `Cmd+Z` (`Ctrl+Z` on Windows) undoes it, `Cmd+Shift+Z` redoes. Deleting also shows an Undo button for a few seconds.
+- Dates in your text, such as `2026-12-13`, link to that day; the day's page lists the records that mention it at the bottom.
+- Shift+click a date, project, name or tag to open it as a card on the right, so you can keep writing while you look at it.
 - Ctrl/Cmd+Enter cycles a record through none → TODO → WAIT → DONE.
 - Tag people with `@name` and categories with `#kind`. Write `@{Li Wei}` when a name contains a space. Typing `@` or `#` suggests names and tags you have already used. Click a tag to list every record that carries it.
 - Press `?` for the full list of keyboard shortcuts.

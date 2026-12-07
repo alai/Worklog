@@ -97,6 +97,14 @@
     nav('Archive'); log.push('archive view: ' + qa('.pj.top').length + ' action=' + q('.mini.act').textContent);
     await go('2026-11-13');
     log.push('locked in archived project: readonly textareas=' + qa('.row textarea').filter((x) => x.readOnly).length + '/' + qa('.row textarea').length);
+    { // 选中一条被归档项目里的记录按 Enter：编辑不了，要说明原因
+      if (act().blur) act().blur(); q('#toast').textContent = '';
+      const row = qa('#editor .row').find((r) => r.querySelector('textarea') && r.querySelector('textarea').readOnly && !r.classList.contains('head') && r.closest('.block').dataset.key && find(S, r.closest('.block').dataset.key).b.type === 'ord');
+      navCur = row.closest('.block').dataset.key; markCur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })); await sleep(20);
+      const t1 = q('#toast').textContent; if (act().blur) act().blur();
+      nav('Working'); q('#toast').textContent = '';
+      log.push('locked edit feedback: journal Enter -> toast="' + t1 + '"');
+    }
     nav('Archive'); q('.mini.act').click(); await sleep(50); await saving;
     nav('Projects'); log.push('restored: active=' + qa('.pj.top').length);
     nav('Settings');
@@ -402,6 +410,73 @@
       log.push('copy as text: toast="' + t1 + '" btn=' + q('#copy').classList.contains('done') + ' text=' + JSON.stringify(c1.text) + ' html has <ul>=' + /<ul>/.test(c1.html) + ' <code>=' + /<code>/.test(c1.html));
       log.push('copy for roam (Shift+Y): toast="' + t2 + '" text=' + JSON.stringify(c2.text) + ' help lists Shift+Y=' + /Shift\+Y/.test(q('#help').textContent));
       log.push('roam people and tags: ' + exportLine('meet @Mandy and @{Li Wei} about #ops #{road map} on [[2026-11-24]]', true, index(S)) + ' | text: ' + exportLine('meet @Mandy and @{Li Wei} about #ops #{road map}', false, index(S)));
+    }
+    // ---- 项目列表排序：按钮同时排项目和记录 ----
+    { const o0 = cfg.projOrder, f0 = JSON.stringify(cfg.fold); cfg.lifeline = 'text'; show('projects'); if (act().blur) act().blur();
+      const names = () => qa('#view .pj.top > .pj-head .pj-name').map((x) => x.textContent).join(' | ');
+      const kb = (k) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }));
+      for (const id of stats(S, today()).tops) cfg.fold[id] = 1; drawView();
+      const n0 = names(), t0 = q('#view .icon-btn.sort').title; kb('s'); const n1 = names(), t1 = q('#view .icon-btn.sort').title;
+      log.push('project order: folded ' + n0 + ' (' + t0 + ') -> S -> ' + n1 + ' (' + t1 + ')');
+      cfg.projOrder = o0; cfg.fold = JSON.parse(f0); saveCfg(); drawView();
+    }
+    { // 项目单页之间用 H / L 前后翻，顺序和 Projects 页一致
+      const kb = (k) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, bubbles: true, cancelable: true }));
+      const seq = projectSeq(stats(S, today()).tops[0]).out, nm = () => (stats(S, today()).N[viewArg] || {}).name;
+      show('project', seq[0]); if (act().blur) act().blur(); const out = [nm()];
+      for (let i = 0; i < seq.length; i++) { kb('l'); out.push(nm()); }
+      const endToast = q('#toast').textContent; kb('h'); out.push('h:' + nm()); kb('ArrowLeft'); out.push('←:' + nm());
+      log.push('project pages H/L: seq=' + seq.map((x) => stats(S, today()).N[x].name).join(' > ') + ' | walk ' + out.join(' > ') + ' | at end toast="' + endToast + '"');
+    }
+    // ---- 日期链接和"提到这一天" ----
+    { await go('2031-07-09'); q('#add').click(); let ta = act(); ta.value = 'remind @Mandy about the review on 2031-07-12, and `2031-07-12` in code'; ta.dispatchEvent(new Event('input')); ta.blur(); await sleep(60);
+      const v = qa('#editor .view').find((x) => x.textContent.startsWith('remind')), links = v ? [...v.querySelectorAll('.dref')].map((x) => x.dataset.day) : [];
+      const none = q('#mentions').hidden;
+      v.querySelector('.dref').click(); await sleep(60);
+      const page = cur, sec = !q('#mentions').hidden, head = (q('#mentions .men-head') || {}).textContent, row = q('#mentions .rec'), rowTxt = row && row.textContent;
+      row.click(); await sleep(60);
+      log.push('date links: links=' + JSON.stringify(links) + ' (code skipped) | page with no mentions shows section=' + !none + ' | click -> ' + page + ' section=' + sec + ' "' + head + '" row="' + (rowTxt || '').replace(/\s+/g, ' ').slice(0, 60) + '" | click row -> ' + cur + ' editing=' + !!q('#editor textarea:focus'));
+      if (act().blur) act().blur();
+      log.push('date links export: text=' + exportLine('on 2031-07-12 and [[2031-07-13]]', false, index(S)) + ' | roam=' + exportLine('on 2031-07-12 and [[2031-07-13]]', true, index(S)));
+    }
+    // ---- Working 页筛选 ----
+    { const kb = (k) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }));
+      const w0 = cfg.workOnly, g0 = cfg.workGroup; cfg.workOnly = null; cfg.workGroup = false; wf.sel.clear(); wf.open = false; show('working'); if (act().blur) act().blur();
+      const heads = () => qa('#view .col-head').map((x) => x.textContent).join(' | ');
+      const closed = !q('#view .wf'); kb('x'); const rows = qa('#view .wf-row').map((r) => r.querySelectorAll('.wf-chip').length + (r.querySelector('.wf-chip.p') ? ' people' : ' tags')).join(', ');
+      const chip = (t) => qa('#view .wf-chip').find((x) => x.querySelector('.wf-name').textContent.replace('+', '') === t);
+      const people = qa('#view .wf-chip.p .wf-name').map((x) => x.textContent), tags = qa('#view .wf-chip.k .wf-name').map((x) => x.textContent);
+      const h0 = heads(); chip(people[0]).click(); const h1 = heads(), dot = q('#view .wf-btn').classList.contains('on');
+      if (people[1]) chip(people[1]).click(); const h2 = heads();
+      if (tags[0]) chip(tags[0]).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true })); const h3 = heads(), andCls = tags[0] ? chip(tags[0]).className : '';
+      const recsOk = qa('#view .rec').every((r) => { const t = r.textContent; return (t.includes(people[0]) || (people[1] && t.includes(people[1]))) && (!tags[0] || t.includes(tags[0])); });
+      kb('x'); const stays = !!q('#view .wf'), toastTxt = q('#toast').textContent;
+      q('#view .wf-clear').click(); const h4 = heads(); kb('x'); const hidden = !q('#view .wf');
+      log.push('working filter: closed by default=' + closed + ' | X -> rows ' + rows + ' | ' + h0 + ' -> ' + people[0] + ': ' + h1 + ' (dot=' + dot + ') -> or ' + people[1] + ': ' + h2 + ' -> Shift ' + tags[0] + ': ' + h3 + ' [' + andCls + '] rows match=' + recsOk);
+      log.push('working filter: X while filtering keeps it=' + stays + ' toast="' + toastTxt + '" | Clear -> ' + h4 + ' | X hides=' + hidden);
+      cfg.workOnly = w0; cfg.workGroup = g0; saveCfg();
+    }
+    // ---- 右侧卡片栏 ----
+    { const c0 = JSON.stringify(cfg.cards || []); cfg.cards = []; cfg.cardsHidden = false; drawCards();
+      const sclick = (node) => { node.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, shiftKey: true })); node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true })); };
+      const titles = () => qa('#cards .card-title').map((x) => x.textContent).join(' | ');
+      await go('2031-07-09'); const here = cur;
+      const v = qa('#editor .view').find((x) => x.querySelector('.dref')); sclick(v.querySelector('.dref')); await sleep(30);
+      const o1 = !q('#cards').hidden, stay = cur === here && !q('#editor textarea:focus'), covered = getComputedStyle(q('#side-toggle')).display === 'none' && getComputedStyle(q('#file')).display === 'none';
+      const person = q('#editor .person'); if (person) sclick(person); await sleep(20);
+      sclick(q('#title')); await sleep(20); const t3 = titles();
+      sclick(v.querySelector('.dref')); await sleep(20); const t4 = titles();
+      const dayCard = qa('#cards .card').find((x) => x.querySelector('.card-title').textContent.startsWith('2031-07-12')), dayRows = dayCard ? dayCard.querySelectorAll('.card-sub').length : -1;
+      const kb = (k, o = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }, o)));
+      kb('F', { shiftKey: true }); const hid = q('#cards').hidden, pill = !q('#cards-show').hidden && q('#cards-show').textContent, back = getComputedStyle(q('#side-toggle')).display !== 'none';
+      q('#cards-show').click(); const reopened = !q('#cards').hidden;
+      q('#cards-toggle').click(); const viaBtn = q('#cards').hidden; kb('F', { shiftKey: true });
+      const n0 = qa('#cards .card').length; qa('#cards .card-x')[0].click(); const n1 = qa('#cards .card').length;
+      qa('#cards .card-title')[0].click(); await sleep(30); const mainNow = view + ':' + (view === 'journal' ? cur : viewArg);
+      for (let i = 0; i < 12 && qa('#cards .card-x').length; i++) qa('#cards .card-x')[0].click(); const allClosed = q('#cards').hidden && q('#cards-show').hidden;
+      log.push('side cards: shift+click date -> open=' + o1 + ' stayed on page=' + stay + ' header right covered=' + covered + ' | stack ' + t3 + ' | reopen date -> moves to top: ' + t4 + ' | day card mention sections=' + dayRows);
+      log.push('side cards: Shift+F hides=' + hid + ' pill="' + pill + '" header back=' + back + ' | pill reopens=' + reopened + ' | » hides=' + viaBtn + ' | × closes one ' + n0 + '->' + n1 + ' | title opens main ' + mainNow + ' | closing all hides panel and pill=' + allClosed);
+      cfg.cards = JSON.parse(c0); saveCfg(); drawCards();
     }
     // ---- 撤销 / 重做 ----
     { const z = (shift, target) => { const ev = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, shiftKey: !!shift, bubbles: true, cancelable: true }); (target || document.body).dispatchEvent(ev); return ev.defaultPrevented; };

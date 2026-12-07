@@ -9,7 +9,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.40';
+const APP_VERSION = '0.41';
 // 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
 // 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
 const THEMES = { light: 'Light', dark: 'Dark' };
@@ -128,7 +128,7 @@ async function reloadPage(date) {
 
 // ---- 正文渲染 ----
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))`, 'g');
+const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))`, 'g');
 // 行内代码原样显示，里面的标签、引用都不解析
 function richLine(line, P, byId) { return outsideCode(line, (part) => richPart(part, P, byId), (c) => `<code>${esc(c.slice(1, -1))}</code>`); }
 function richPart(line, P, byId) {
@@ -141,6 +141,7 @@ function richPart(line, P, byId) {
     else if (m[4]) out += refQuote(m[4], byId);
     else if (m[5]) out += `<span class="person">${esc(m[5].replace(/[{}]/g, ''))}</span>`;   // 花括号只是文件里的写法，显示时去掉
     else if (m[6]) out += `<span class="kind">${esc(m[6].replace(/[{}]/g, ''))}</span>`;
+    else if (m[7]) { const d = m[7].replace(/[[\]]/g, ''); out += validDate(d) ? `<span class="dref" data-day="${d}">${d}</span>` : esc(m[7]); }   // 日期：点击去那天的 Journal
   }
   return out + esc(line.slice(i));
 }
@@ -148,8 +149,9 @@ function richPart(line, P, byId) {
 const ROAM_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function roamDate(d) { const [y, m, n] = d.split('-').map(Number), th = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'; return `[[${ROAM_MONTH[m - 1]} ${n}${th}, ${y}]]`; }
 function exportLine(line, roam, ix) {   // 一行正文换成目标格式；代码段原样保留
-  return outsideCode(line, (t) => t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind) => {
+  return outsideCode(line, (t) => t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day) => {
     if (esc1) return esc1.slice(1);
+    if (day) { const d = day.replace(/[[\]]/g, ''); return validDate(d) ? (roam ? roamDate(d) : d) : day; }
     if (pj) { const path = ix.P[pj] ? projectPath(ix.P, pj) : pjName; return roam ? `[[${path.split(' / ').join('/')}]]` : path; }
     if (rec) return ix.byId[rec] ? '“' + refText(ix.byId[rec]) + '”' : '“unknown record”';
     if (person) { const n = person.slice(1).replace(/[{}]/g, ''); return roam ? `[[@${n}]]` : '@' + n; }   // Roam 里人名页面带 @ 前缀，和普通页面区分
@@ -207,7 +209,7 @@ function refText(b, depth = 0) {
   return outsideCode(b.text.split('\n')[0], (t) => t
     .replace(new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g'), (all, id) => (depth < 1 && ix.byId[id] ? '“' + refText(ix.byId[id], depth + 1) + '”' : '…'))
     .replace(new RegExp(`\\[\\[PJ\\/([^\\]|\\[]+)\\|${ID_RE}\\]\\]`, 'g'), '$1')
-    .replace(/([@#])\{([^}\n]+)\}/g, '$1$2'), (c) => c.slice(1, -1));   // 引文是纯文字：代码段只去掉反引号
+    .replace(/([@#])\{([^}\n]+)\}/g, '$1$2').replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, '$1'), (c) => c.slice(1, -1));   // 引文是纯文字：代码段只去掉反引号
 }
 function refWhere(b) { const P = index(S).P; return b.own && b.own !== 'INBOX' && P[b.own] ? projectPath(P, b.own) : 'Inbox'; }
 // 正文里的 ((ID)) 显示成带引号的原文；悬停看日期和所属项目，点击跳回原记录
@@ -230,9 +232,30 @@ function ensurePage() {
   if (!S.pages[cur].length && !readOnly) S.pages[cur].push(mk({ date: cur }));
 }
 // 已结束项目里的记录只读
+// 进入编辑被挡住时说明原因：哪个项目被归档 / 完成了，或者整个工作区只读
+function lockReason(b) {
+  if (lockedOut) return 'This workspace is open in another tab, so this tab is read-only';
+  if (readOnly) return 'The workspace is read-only for now. See the message at the top';
+  if (b.del) return 'This record is deleted. It stays only because other records refer to it';
+  if (b.dup) return 'This record has a duplicate ID. Fix it in a text editor first';
+  const st = stats(S, today()); let id = b.type === 'ord' ? b.own : b.type === 'head' ? b.proj : b.id;
+  if (!id || !st.N[id] || !st.N[id].closed) return null;
+  while (id && st.N[id] && !st.N[id].life) id = st.N[id].parent;   // 找到真正被关掉的那一层（可能是上级项目）
+  const p = st.N[id]; if (!p) return null;
+  return `Can't edit: “${projectPath(index(S).P, id)}” is archived. Reopen it on the ${p.type === 'proj' ? 'Archive' : 'Projects'} page to edit its records`;   // 分支内部叫 completed，但提示里统一说 archived，免得歧义
+}
 function lockedBlock(b, st) {
   const id = b.type === 'ord' ? b.own : b.type === 'head' ? b.proj : b.id;
   return !!(id && st.N[id] && st.N[id].closed);
+}
+// 页面底部：别的日子里提到这一天的记录。没有就不出现
+function drawMentions(ix) {
+  const box = $('#mentions'), list = (ix.days.get(cur) || []).filter((b) => !b.del && b.page && b.page !== cur);
+  box.textContent = ''; box.hidden = !list.length;
+  if (!list.length) return;
+  list.sort((a, b) => (a.page < b.page ? 1 : a.page > b.page ? -1 : 0));   // 最近写下的在上
+  box.appendChild(el('h3', 'men-head', `Mentioned on other days (${list.length})`));
+  for (const b of list) box.appendChild(recLine(b, ix, { path: true, jumpOnly: true, dateOf: b.page }));
 }
 // Journal 的折叠：只记在内存里（块的 key 每次打开都会重新生成）
 const jFold = new Set();
@@ -277,9 +300,10 @@ function render(focusKey, pos) {
     return wrap;
   };
   root.appendChild(draw(S.pages[cur], null));
+  drawMentions(ix);
   rendering = false;
   if (showSide) updateSide();
-  jFoldBtn(); markCur();
+  jFoldBtn(); markCur(); drawCards();
   if (focusKey) focusBlock(focusKey, pos);
 }
 
@@ -320,8 +344,10 @@ function drawRow(b, parent, ix) {
     ta.setAttribute('aria-label', b.type === 'head' ? 'Project heading' : b.type !== 'ord' ? 'Project name' : 'Record');
     if (locked || b.del || b.dup || b.type === 'head') ta.readOnly = true;
     view.onclick = (e) => { if (jump(e)) return; focusBlock(b.key, b.text.length); };
-    ta.onfocus = () => { row.classList.add('editing'); grow(ta); };
-    ta.onfocus = () => { ta._t0 = ta.value; };   // 记下进入编辑时的文字，退出时据此判断有没有改过
+    ta.onfocus = () => {
+      ta._t0 = ta.value;   // 记下进入编辑时的文字，退出时据此判断有没有改过
+      if (ta.readOnly && b.type !== 'head') { const why = lockReason(b); if (why) toast(why); }   // 编辑不了时说清楚为什么
+    };
     ta.onblur = (e) => onBlur(e, b, row, parent);
     ta.oninput = (e) => { if (ta.readOnly) return; pairBrackets(ta, e); checkRef(ta, e, b); b.text = ta.value; grow(ta); touch(false); checkAc(b, ta); checkDate(ta); checkTag(ta); };
     ta.addEventListener('keydown', (e) => { if (codeKeys(ta, e)) return; if (!ta.readOnly && pairKeys(ta, e)) { b.text = ta.value; grow(ta); touch(false); checkAc(b, ta); } });
@@ -750,6 +776,7 @@ async function boot() {
   $('#prev').onclick = () => stepDay(-1);
   $('#next').onclick = () => stepDay(1);
   $('#today').onclick = () => go(today());
+  $('#cards-toggle').onclick = () => toggleCards(false); tip($('#cards-toggle'), 'Hide side cards', 'Shift+F'); $('#cards-show').onclick = () => toggleCards(true); tip($('#cards-show'), 'Show side cards', 'Shift+F');
   $('#copy').onclick = () => copyJournal(false); tip($('#copy'), 'Copy as text', 'Y');
   tip($('#prev'), 'Previous day', 'H'); tip($('#next'), 'Next day', 'L'); tip($('#today'), 'Go to today', 'T');
   $('#add').onclick = () => { if (readOnly) return; const nb = mk({ date: cur }); S.pages[cur].push(nb); render(nb.key, 0); };

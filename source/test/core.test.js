@@ -222,3 +222,13 @@ console.log('ALL OK');
   if (S.pages[T].map((x) => x.text[0]).join('') !== 'acb') throw new Error('move order');
   console.log('incremental index OK');
 }
+{ // 正文里的日期：登记成"提到了哪一天"，只改文字时就地更新；代码里的、不存在的、贴着别的字符的都不算
+  const C = require('../src/core.js'), S = C.newState(), T = '2026-12-07';
+  C.loadPage(S, T, '- remind @Mandy on 2026-12-13\n- see [[2026-12-14]] and `2026-12-15`\n- v2026-12-16 2026-02-30 2026-12-17x\n', T); C.settle(S, T); C.ensureIds(S, T, T);
+  const ix = C.index(S), k = (d) => (ix.days.get(d) || []).length;
+  const got = ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-02-30', '2026-12-17'].map(k).join('');
+  if (got !== '110000') throw new Error('day mentions: ' + got);
+  const b = S.pages[T][0]; b.text = 'moved to 2026-12-20'; C.retext(S, b);
+  const ix2 = C.index(S); if (ix2 !== ix || k('2026-12-13') !== 0 || (ix2.days.get('2026-12-20') || []).length !== 1) throw new Error('day mentions retext');
+  console.log('day mentions OK');
+}

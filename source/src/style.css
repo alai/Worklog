@@ -170,6 +170,9 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 .person:hover,.kind:hover{text-decoration:underline}
 .ref{background:var(--todo-bg);color:var(--todo);border-radius:6px;padding:0 6px;font-size:14px}
 /* block 引用：带引号的原文，下方虚线提示可点；原记录删除后加删除线 */
+.dref{color:var(--accent);cursor:pointer}   /* 和 @人名、#标签一样只换颜色，不加下划线，不抢注意力 */
+#mentions{margin:28px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+#mentions .men-head{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
 .qref{color:var(--ink);border-bottom:1px dotted var(--line2);cursor:pointer}
 .qref:hover{border-bottom-color:var(--accent)}
 .qref.del{text-decoration:line-through;color:var(--faint)}
@@ -341,14 +344,18 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 #help-btn{align-self:flex-start;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--muted);font-size:13px;margin-left:5px}
 #help-btn:hover{background:var(--line);color:var(--ink)}
 #nav.narrow #help-btn{align-self:center;margin:0}
-#help{border:1px solid var(--line2);border-radius:12px;background:var(--panel);color:var(--ink);padding:18px 22px;width:min(720px,calc(100vw - 32px));box-shadow:0 12px 40px var(--shadow)}
+#help{border:1px solid var(--line2);border-radius:12px;background:var(--panel);color:var(--ink);padding:18px 24px 20px;width:min(1100px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-sizing:border-box;overflow:auto;box-shadow:0 12px 40px var(--shadow)}
 #help::backdrop{background:rgba(0,0,0,.35)}
 .help-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-.help-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 28px}
-.help-grid h2{margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
-.help-row{display:flex;gap:12px;align-items:baseline;padding:2px 0;font-size:13px}
-.help-row kbd{flex:0 0 138px;font:12px var(--mono);color:var(--ink2);background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:1px 6px;white-space:pre}
-@media (max-width:640px){.help-grid{grid-template-columns:1fr}}
+.help-grid{columns:3;column-gap:32px}   /* 多栏排版：各组整块不拆开，各栏高度自动平衡；窗口窄时减为两栏、一栏 */
+.help-grid section{break-inside:avoid;padding:8px 0 10px}
+.help-grid h2{margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted)}
+.help-row{display:flex;gap:12px;align-items:baseline;padding:2px 0;font-size:13px;line-height:1.45}
+.help-row .keys{flex:0 0 128px;display:flex;flex-wrap:wrap;gap:3px}
+.help-row kbd{font:11.5px/18px var(--mono);color:var(--ink2);background:var(--soft);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;white-space:nowrap}
+.help-row .what{min-width:0;color:var(--ink)}
+@media (max-width:1060px){.help-grid{columns:2}}
+@media (max-width:700px){.help-grid{columns:1}}
 .set-val{font-size:14px;color:var(--ink2)}
 #title{cursor:pointer;border-radius:6px;padding:1px 6px;margin:0}
 #title:hover{background:var(--soft)}
@@ -384,3 +391,65 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 #toast button:hover{background:rgba(127,127,127,.25)}
 @media (max-width:900px){main{flex-direction:column}#side{flex:none;max-width:none;border-left:0;border-top:1px solid var(--line)}.cols,.cols.only-todo,.cols.only-wait{grid-template-columns:1fr}.rail{flex-direction:row;justify-content:center;min-height:0;padding:6px 0}.rail .rail-name{writing-mode:horizontal-tb}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---- 右侧卡片栏 ---- */
+#col{position:relative}
+#cards{flex:0 0 380px;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--soft)}
+#cards-head{display:flex;align-items:center;gap:6px;height:49px;box-sizing:border-box;padding:0 10px;border-bottom:1px solid var(--line)}
+#cards-toggle{border:0;background:transparent;color:var(--muted);width:28px;height:28px;border-radius:6px;cursor:pointer}
+#cards-toggle:hover{background:var(--line)}
+.cards-label{font-size:12px;font-weight:600;color:var(--muted)}
+#cards-list{flex:1;min-height:0;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:8px;flex:none}
+.card-head{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 4px;border-bottom:1px solid var(--line)}
+.card.shut .card-head{border-bottom:0}
+.card-fold{border:0;background:none;color:var(--faint);width:20px;height:20px;padding:4px;border-radius:4px;cursor:pointer;transform:rotate(90deg);flex:none}
+.card-fold svg{width:12px;height:12px;display:block}
+.card.shut .card-fold{transform:none}
+.card-kind{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);flex:none}
+.card-title{all:unset;flex:1;min-width:0;font-weight:600;font-size:13px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-title:hover{color:var(--accent)}
+.card-x{border:0;background:none;color:var(--faint);width:22px;height:22px;border-radius:4px;cursor:pointer;font-size:15px;line-height:1;flex:none}
+.card-x:hover,.card-fold:hover{background:var(--soft);color:var(--ink)}
+.card-body{padding:6px 8px 8px;font-size:13px}
+.card-body .rec{padding-right:6px}
+.card-body .rec .goto{display:none}
+.card-sub{margin:10px 0 2px;font-size:11px;font-weight:600;color:var(--muted)}
+.card-meta{font-size:11px;color:var(--faint);margin:0 0 4px}
+.card-more{all:unset;display:block;margin-top:6px;font-size:12px;color:var(--muted);cursor:pointer}
+.card-more:hover{color:var(--accent)}
+.cb-row{display:flex;align-items:baseline;gap:6px;padding:2px 4px;border-radius:5px;cursor:pointer;line-height:1.5}
+.cb-row:hover{background:var(--soft)}
+.cb-row.head{font-weight:600}
+.cb-row.head .ref{background:none;padding:0;color:var(--ink);font-weight:600}   /* 和 Journal 里的项目标题一样是加粗文字，不是胶囊 */
+.cb-row.hl{background:var(--edit)}
+.cb-text{min-width:0;overflow-wrap:anywhere}
+.cb-note{font-weight:400;color:var(--faint);font-size:12px}
+.card-body .empty{margin:4px 0}
+/* 打开时盖住标题行右侧（文件名、复制、Source）和 Source 面板；收起后原样回来 */
+#app.cards-open #file,#app.cards-open #copy,#app.cards-open #side-toggle,#app.cards-open #side{display:none!important}
+/* 标题行右侧的按钮统一用带边框的 .btn：复制、Source、叫回卡片栏 */
+.btn.ico{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--ink2)}
+.btn.ico svg{width:16px;height:16px;flex:none}
+#cards-show{position:absolute;top:8px;right:16px;z-index:5;padding:0;width:52px;white-space:nowrap}   /* 最多 8 张卡片，数字只有一位，宽度固定 */
+#cards-show[hidden]{display:none}
+#cards-n{font-size:12px;font-variant-numeric:tabular-nums}
+#app:has(#cards-show:not([hidden])) header{padding-right:76px}   /* 16 右边距 + 52 按钮 + 8：和标题行里按钮之间的间距一样 */
+@media (max-width:900px){#cards{position:fixed;right:0;top:0;bottom:0;z-index:40;width:min(380px,90vw);box-shadow:-8px 0 24px rgba(0,0,0,.12)}}
+
+/* ---- Working 页筛选行：人名一行、标签一行 ---- */
+.icon-btn.wf-btn{position:relative}
+.icon-btn.wf-btn[aria-pressed=true]{color:var(--ink2)}
+.icon-btn.wf-btn.on::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.wf{display:flex;flex-direction:column;gap:6px;margin:-4px 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.wf-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.wf-chip{display:inline-flex;align-items:baseline;gap:5px;height:24px;padding:0 8px;border:1px solid transparent;border-radius:12px;background:none;font-size:13px;cursor:pointer}
+.wf-chip.p{color:var(--person)}.wf-chip.k{color:var(--kind)}
+.wf-chip:hover{background:var(--soft)}
+.wf-chip .wf-n{font-size:11px;color:var(--faint)}
+.wf-chip.or{background:var(--soft);border-color:var(--line2)}
+.wf-chip.and{background:currentColor;border-color:currentColor;font-weight:600}
+.wf-chip.and .wf-name{color:var(--bg)}.wf-chip.and .wf-n{color:var(--bg);opacity:.75}
+.wf-more,.wf-clear{border:0;background:none;font-size:12px;color:var(--muted);cursor:pointer;padding:0 6px;height:24px;border-radius:6px}
+.wf-more:hover,.wf-clear:hover{background:var(--soft);color:var(--ink)}
+.wf-clear{margin-left:auto}

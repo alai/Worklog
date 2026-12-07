@@ -28,6 +28,9 @@ function show(v, arg) {
 
 // 点到标签去标签页，点到项目引用去项目页
 function jump(e) {
+  const dd = e.target.closest('[data-day]'), any = dd || e.target.closest('[data-rec],.person,.kind,[data-pj]');
+  if (any && !cfg.cardTip && !e.target.closest('#cards')) { cfg.cardTip = 1; saveCfg(); setTimeout(() => toast('Tip: Shift+click opens it on the side, so you can keep writing here'), 400); }   // 只提示一次
+  if (dd) { go(dd.dataset.day); return true; }   // 正文里的日期
   const rr = e.target.closest('[data-rec]');
   if (rr) { const r = index(S).byId[rr.dataset.rec]; if (r) { go(r.page, r.key); return true; } }
   const t = e.target.closest('.person,.kind'), p = e.target.closest('[data-pj]');
@@ -45,7 +48,7 @@ function openBtn(label, fn, cls) {
 }
 function recLine(b, ix, o = {}) {
   const r = el('div', 'rec' + (b.del ? ' deleted' : '') + (o.stale ? ' stale' : ''));
-  r.appendChild(el('span', 'rec-date', o.short ? b.date.slice(5) : b.date));
+  const shown = o.dateOf || b.date; r.appendChild(el('span', 'rec-date', o.short ? shown.slice(5) : shown));
   if (b.status && !o.noStatus) r.appendChild(el('span', 'status ' + b.status, o.age != null ? `${b.status} · ${o.age}d` : b.status));
   // 日期和状态固定在左侧；正文和项目链在右侧自己的区域里排版，项目链放不下就换到正文下方
   const body = el('span', 'rec-body'), t = el('span', 'rec-text');
@@ -64,8 +67,8 @@ function recLine(b, ix, o = {}) {
   if (b.id && b.type === 'ord' && !b.del) { const bl = (ix.brefs.get(b.id) || []).filter((x) => !x.del); if (bl.length) r.appendChild(backlinkBtn(b, bl)); }   // 被别的记录引用
   const j = openBtn('Open in journal', () => go(b.page, b.key));
   r.appendChild(j);
-  const editable = !readOnly && b.type === 'ord' && !b.del && !lockedBlock(b, stats(S, today()));
-  if (editable) r.classList.add('editable');
+  const editable = !o.jumpOnly && !readOnly && b.type === 'ord' && !b.del && !lockedBlock(b, stats(S, today()));   // jumpOnly：只用来跳过去（Journal 底部的提及列表）
+  if (editable) r.classList.add('editable'); r._b = b;
   r.onclick = (e) => { if (r.classList.contains('editing') || jump(e)) return; if (editable) editRec(r, t, b, o); else go(b.page, b.key); };
   return r;
 }
@@ -106,10 +109,10 @@ const byDateAsc = (a, b) => byDateDesc(b, a);
 const byStart = (rev) => (a, b) => { const x = a.statusDate || a.date, y = b.statusDate || b.date; return x === y ? 0 : (x < y) !== rev ? -1 : 1; };
 // 每个页面各自记住时间顺序；dflt 是该页默认是否"最近的在前"
 const newest = (key, dflt) => (cfg[key] == null ? dflt : cfg[key] === 'new');
-function sortBtn(key, dflt) {
+function sortBtn(key, dflt, what) {   // what：排序对象的说法，默认就是记录
   const on = newest(key, dflt), g = el('button', 'icon-btn sort' + (on ? '' : ' up'));
   g.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 3.5v12M2.8 12.6l2.7 2.9 2.7-2.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 5h6.5M11 10h4.5M11 15h2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  tip(g, on ? 'Sorted newest first' : 'Sorted oldest first', 'S');
+  tip(g, what ? `${on ? 'Newest' : 'Oldest'} ${what} first` : on ? 'Sorted newest first' : 'Sorted oldest first', 'S');
   g.onclick = () => { cfg[key] = on ? 'old' : 'new'; saveCfg(); drawView(); };
   return g;
 }
@@ -144,7 +147,7 @@ function pjHead(id, st, ix, folded, onFold, count) {
     head.classList.add('foldable');
     head.onclick = (e) => { if (e.target.closest('.fold') || !e.target.closest('button')) onFold(); };
   }
-  const name = el('button', 'pj-name', p.name); name.onclick = () => show('project', id);
+  const name = el('button', 'pj-name', p.name); name.dataset.pj = id; name.onclick = () => show('project', id);
   head.appendChild(name);
   if (p.kids.length) {   // 有几个分支：决定要不要点开，所以紧跟在名字后面
     const done = p.kids.filter((k) => st.N[k].life).length;
@@ -300,6 +303,69 @@ function drawGroups(root, list, st, ix, opt) {
   return order.map((k) => view + ':' + (viewArg || '') + ':' + k);
 }
 // 分组状态下的全部收起 / 展开（不分组时没有可收的东西，不显示）
+// 项目单页之间前后翻：顺序和 Projects（或 Archive）页上从上到下看到的一致，分支紧跟在它的项目后面
+function projectSeq(id) {
+  const st = stats(S, today()), rev = newest('projOrder', false);
+  let top = id; while (st.N[top] && st.N[top].parent && st.N[st.N[top].parent]) top = st.N[top].parent;
+  const archived = !!(st.N[top] && st.N[top].life), out = [];
+  const add = (x) => { out.push(x); for (const k of rev ? st.N[x].kids.slice().reverse() : st.N[x].kids) add(k); };
+  const tops = st.tops.filter((t) => !!st.N[t].life === archived); if (rev) tops.reverse();
+  for (const t of tops) add(t);
+  return { out, archived };
+}
+function stepProject(dir) {
+  const { out, archived } = projectSeq(viewArg), i = out.indexOf(viewArg), j = i + dir;
+  if (i < 0) return;
+  if (j < 0 || j >= out.length) return toast(dir < 0 ? `This is the first ${archived ? 'archived ' : ''}project` : `This is the last ${archived ? 'archived ' : ''}project`);
+  show('project', out[j]);
+}
+// ---- Working 页的人名 / 标签筛选 ----
+// 普通点选：同类之间"或"、不同类之间"且"；Shift+点选：必须包含。只在本次打开期间有效
+const wf = { open: false, sel: new Map(), more: { '@': false, '#': false } };
+// 一条记录带的人名和标签：只扫这几百条未完成记录自己的文字，不去翻整个索引
+const tagsOf = (b) => scanText(b).tags;
+function wfBtn() {
+  const on = wf.sel.size > 0, g = el('button', 'icon-btn wf-btn' + (on ? ' on' : ''));
+  g.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5h14l-5.2 6.2v4.6l-3.6 1.7v-6.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  tip(g, on ? 'Filtering by names and tags' : wf.open ? 'Hide name and tag filter' : 'Filter by names and tags', 'X'); g.setAttribute('aria-pressed', String(wf.open || on));
+  g.onclick = () => wfToggle();
+  return g;
+}
+function wfToggle() {
+  if (wf.sel.size) { wf.open = true; return toast('Clear the filter first to hide it'); }   // 有筛选时不能收起，免得记录藏了看不出来
+  wf.open = !wf.open; drawView();
+}
+function wfFilter(root, ix, open) {
+  if (!wf.open && !wf.sel.size) return () => true;   // 收起时不做任何统计，不拖慢 Working 页
+  const has = new Map(), count = new Map();   // 记录 → 它带的人名和标签；人名 / 标签 → 出现次数
+  for (const b of open) if (b.id) for (const t of tagsOf(b)) { (has.get(b.id) || has.set(b.id, new Set()).get(b.id)).add(t); count.set(t, (count.get(t) || 0) + 1); }
+  for (const k of [...wf.sel.keys()]) if (!count.has(k)) wf.sel.delete(k);   // 已经没有的标签自动取消
+  const pass = (b) => {
+    if (!wf.sel.size) return true;
+    const mine = has.get(b.id) || new Set(), ors = { '@': [], '#': [] };
+    for (const [k, mode] of wf.sel) { if (mode === 'and') { if (!mine.has(k)) return false; } else ors[k[0]].push(k); }
+    return ['@', '#'].every((c) => !ors[c].length || ors[c].some((k) => mine.has(k)));
+  };
+  if (!(wf.open || wf.sel.size) || !count.size) return pass;
+  const box = el('div', 'wf'), top = 12;
+  for (const c of ['@', '#']) {
+    const all = [...count].filter(([k]) => k[0] === c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (!all.length) continue;
+    const row = el('div', 'wf-row'), shown = wf.more[c] ? all : all.filter(([k], i) => i < top || wf.sel.has(k));
+    for (const [k, n] of shown) {
+      const mode = wf.sel.get(k), b = el('button', 'wf-chip ' + (c === '@' ? 'p' : 'k') + (mode ? ' ' + mode : ''));
+      b.append(el('span', 'wf-name', (mode === 'and' ? '+' : '') + k), el('span', 'wf-n', String(n)));
+      b.setAttribute('aria-pressed', String(!!mode)); tip(b, mode === 'and' ? 'Must include · click to remove' : mode ? 'Selected · Shift+click: must include' : 'Click to filter · Shift+click: must include');
+      b.onclick = (e) => { if (e.shiftKey) wf.sel.set(k, mode === 'and' ? 'or' : 'and'); else if (mode) wf.sel.delete(k); else wf.sel.set(k, 'or'); navIdx = null; drawView(); };
+      row.appendChild(b);
+    }
+    if (all.length > top) { const m = el('button', 'wf-more', wf.more[c] ? 'Fewer' : `+${all.length - shown.length} more`); m.onclick = () => { wf.more[c] = !wf.more[c]; drawView(); }; if (wf.more[c] || all.length > shown.length) row.appendChild(m); }
+    box.appendChild(row);
+  }
+  if (wf.sel.size) { const x = el('button', 'wf-clear', 'Clear'); x.onclick = () => { wf.sel.clear(); navIdx = null; drawView(); }; box.lastChild.appendChild(x); }
+  root.appendChild(box);
+  return pass;
+}
 function workOnly(s) { cfg.workOnly = cfg.workOnly === s ? null : s; saveCfg(); navIdx = null; drawView(); }
 function groupFoldBtn(keys) {
   const allFolded = keys.every((k) => grpFold.has(k)), g = el('button', 'icon-btn foldall');
@@ -342,7 +408,7 @@ function drawSettings(root) {
   }
 }
 
-function drawView() { drawViewBody(); markCur(); }
+function drawView() { drawViewBody(); markCur(); drawCards(); }
 function drawViewBody() {
   if (view === 'journal') return;
   const root = $('#view'), ix = index(S), st = stats(S, today()), t = today();
@@ -352,11 +418,12 @@ function drawViewBody() {
   root.appendChild(h1);
   if (view === 'projects' || view === 'archive') {
     const ids = st.tops.filter((id) => !!st.N[id].life === (view === 'archive'));
+    if (newest('projOrder', false)) ids.reverse();   // 排序按钮同时管项目和项目里的记录，方向一致：收起时也有用，展开时不跳动
     if (view === 'projects' && ids.length) {
       const g = el('div', 'seg small'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Lifeline style');
       for (const [val, text] of [['text', 'Text'], ['graph', 'Graph']]) { const b = el('button', null, text); b.setAttribute('aria-pressed', String(cfg.lifeline === val)); b.onclick = () => { cfg.lifeline = val; saveCfg(); drawView(); }; g.appendChild(b); }
       h1.appendChild(g);
-      if (cfg.lifeline !== 'graph') h1.appendChild(sortBtn('projOrder', false));
+      if (cfg.lifeline !== 'graph') h1.appendChild(sortBtn('projOrder', false, 'projects and records'));
       if (cfg.lifeline === 'graph') {
         const openId = cfg.graphOpen === '-' ? null : ids.includes(cfg.graphOpen) ? cfg.graphOpen : ids[0], W = Math.max(440, root.clientWidth - 48);
         for (const id of ids) {
@@ -368,17 +435,19 @@ function drawViewBody() {
         return;
       }
     }
-    if (view === 'archive' && ids.length) h1.appendChild(sortBtn('projOrder', false));
+    if (view === 'archive' && ids.length) h1.appendChild(sortBtn('projOrder', false, 'projects and records'));
     if (ids.length) h1.appendChild(foldAllBtn(ids, st));
     if (!ids.length) root.appendChild(empty(view === 'archive' ? 'No archived projects.' : 'No projects yet. Type [[ in the journal to create one.'));
     for (const id of ids) root.appendChild(drawProject(id, st, ix, true));
   } else if (view === 'working') {
     // 一栏全宽：另一栏收成一条窄竖条，留在原来的位置，写着名字和条数，点它就切过去
     const only = cfg.workOnly === 'TODO' || cfg.workOnly === 'WAIT' ? cfg.workOnly : null, cols = el('div', 'cols' + (only ? ' only-' + only.toLowerCase() : ''));
-    h1.append(groupBtn('workGroup'), sortBtn('workOrder', false));
+    h1.append(groupBtn('workGroup'), sortBtn('workOrder', false), wfBtn());
+    const pass = wfFilter(root, ix, st.open);
     const keys = new Set();
     for (const s of ['TODO', 'WAIT']) {
-      const list = st.open.filter((b) => b.status === s).sort(byStart(newest('workOrder', false))), key = s[0], name = s === 'TODO' ? 'TODO' : 'WAIT';
+      const all = st.open.filter((b) => b.status === s), list = all.filter(pass).sort(byStart(newest('workOrder', false))), key = s[0], name = s === 'TODO' ? 'TODO' : 'WAIT';
+      const count = list.length === all.length ? `${list.length}` : `${list.length} of ${all.length}`;
       if (only && only !== s) {
         const rail = el('button', 'rail'); rail.append(el('span', 'rail-name', name), el('span', 'rail-n', String(list.length)));
         tip(rail, `Show ${name} full width`, key); rail.onclick = () => workOnly(s);
@@ -386,10 +455,10 @@ function drawViewBody() {
       }
       const col = el('section', 'col');
       const opt = (b) => { const age = Math.max(0, daysBetween(b.statusDate || b.date, t)); return { path: !cfg.workGroup, age, stale: age >= cfg.stale, short: true }; };
-      const hb = el('button', 'col-head', `${s} (${list.length})`), h2 = el('h2'); h2.appendChild(hb);
+      const hb = el('button', 'col-head', `${s} (${count})`), h2 = el('h2'); h2.appendChild(hb);
       tip(hb, only ? 'Back to two columns' : `Show ${name} full width`, key); hb.onclick = () => workOnly(s);
       col.appendChild(h2);
-      if (!list.length) col.appendChild(empty('Nothing here.'));
+      if (!list.length) col.appendChild(empty(all.length ? 'Nothing matches the filter.' : 'Nothing here.'));
       else if (cfg.workGroup) for (const k of drawGroups(col, list, st, ix, opt)) keys.add(k);
       else for (const b of list) col.appendChild(recLine(b, ix, opt(b)));
       cols.appendChild(col);
@@ -439,11 +508,14 @@ function markCur() {   // 重画之后把焦点标回去
   const n = view === 'journal' ? navCur && document.querySelector(`#editor .block[data-key="${navCur}"] > .row`) : navIdx != null && navItems()[navIdx];
   if (n) n.classList.add('cur');
 }
+// 按"在哪儿用"分组，每组只写本组的事，不再在说明里加括号注明页面；两栏按高度自动平衡
 const KEYS = [
-  ['Move', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J  Ctrl+J', 'Next project heading'], ['Shift+K  Ctrl+K', 'Previous project heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the visible screen'], ['Alt+Shift+↑↓  Alt+Shift+J/K', 'Move record within its group (journal; or drag its dot)']]],
-  ['Act', [['Enter', 'Edit record · fold or unfold heading'], ['Esc', 'Leave editing · clear focus'], ['O', 'Open record in journal · open project page'], ['R', 'Show records that reference this one (↩)'], ['P', 'Group by project (Working, tags)'], ['E', 'Events only: hide todo, wait and done records (project page)'], ['Z', 'Collapse or expand all (journal, projects, groups)'], ['S', 'Reverse time order'], ['F', 'Collapse or expand sidebar'], ['/', 'Search'], ['H  L  ←  →', 'Previous · next day (journal)'], ['Shift+H  Shift+L', 'Previous · next day with records (journal)'], ['T', 'Today (journal)'], ['Y', 'Copy page or selected block as text (journal)'], ['Cmd+Z  Cmd+Shift+Z', 'Undo · redo (Ctrl on Windows; while typing it undoes text)'], ['T  W', 'TODO or WAIT full width · again for both columns (Working)'], ['D', 'Pick a date (journal)'], ['?', 'This help']]],
-  ['Go to', NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label])],
-  ['While editing', [['Ctrl/Cmd+Enter', 'Cycle none → TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent (journal)'], ['[[', 'Project menu (journal)'], ['@  #', 'Suggest existing names and tags'], ['((', 'Reference another record'], ['/date', 'Insert a date from the calendar']]]
+  ['Move around', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J/K', 'Next · previous heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the screen'], ['Enter', 'Edit · fold heading'], ['Esc', 'Leave editing · unselect']]],
+  ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
+  ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+J/K', 'Move record (or drag its dot)']]],
+  ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
+  ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
+  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[', 'Project menu'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
 function toggleHelp() {
   const d = $('#help');
@@ -454,7 +526,11 @@ function toggleHelp() {
   const grid = el('div', 'help-grid');
   for (const [title, rows] of KEYS) {
     const sec = el('section'); sec.appendChild(el('h2', null, title));
-    for (const [k, what] of rows) { const r = el('div', 'help-row'); r.append(el('kbd', null, k), el('span', null, what)); sec.appendChild(r); }
+    for (const [k, what] of rows) {   // 两个空格分开的是几种可选的按法，各画成一个键帽
+      const r = el('div', 'help-row'), keys = el('span', 'keys');
+      for (const part of k.split('  ')) keys.appendChild(el('kbd', null, part));
+      r.append(keys, el('span', 'what', what)); sec.appendChild(r);
+    }
     grid.appendChild(sec);
   }
   d.appendChild(grid);
@@ -526,14 +602,19 @@ function navKey(e) {
     return move(best);
   }
   if (L === 'D' && view === 'journal' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#title').click(); }
+  if (L === 'F' && !e.ctrlKey && e.shiftKey) { e.preventDefault(); return void toggleCards(); }   // Shift+F：右侧卡片栏
   if (L === 'F' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#nav-toggle').click(); }
   if (L === 'S' && view !== 'journal') { const g = $('#view .icon-btn.sort'); if (g) { e.preventDefault(); g.click(); } return; }
   if (L === 'Z' && !e.ctrlKey && !e.shiftKey) { const g = view === 'journal' ? $('#jfold') : $('#view .icon-btn.foldall'); if (g && !g.hidden) { e.preventDefault(); g.click(); } return; }
+  if (view === 'project' && !e.ctrlKey && !e.shiftKey && (L === 'H' || L === 'L' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {   // 项目单页：H / ← 上一个项目，L / → 下一个
+    e.preventDefault(); return void stepProject(L === 'H' || e.key === 'ArrowLeft' ? -1 : 1);
+  }
   if (view === 'journal' && !e.ctrlKey && (L === 'H' || L === 'L' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {   // 翻日：H / ← 前一天，L / → 后一天；加 Shift 跳到有记录的日子
     e.preventDefault(); const dir = L === 'H' || e.key === 'ArrowLeft' ? -1 : 1;
     return void (e.shiftKey ? jumpDay(dir) : stepDay(dir));
   }
   if (L === 'Y' && view === 'journal' && !e.ctrlKey) { e.preventDefault(); return void copyJournal(e.shiftKey); }   // Shift+Y：Roam 格式（隐藏功能，只在快捷键上）
+  if (L === 'X' && view === 'working' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void wfToggle(); }
   if ((L === 'T' || L === 'W') && view === 'working' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void workOnly(L === 'T' ? 'TODO' : 'WAIT'); }
   if (L === 'T' && view === 'journal' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#today').click(); }
   if (L === 'E' && !e.ctrlKey && !e.shiftKey && view === 'project') { const g = $('#view .icon-btn.tasks'); if (g) { e.preventDefault(); g.click(); } return; }
@@ -543,11 +624,16 @@ function navKey(e) {
   if (e.key === 'Enter') {
     e.preventDefault();
     if (view === 'journal') focusBlock(cur.parentNode.dataset.key);
-    else if (cur.classList.contains('rec')) { if (cur.classList.contains('editable')) cur.click(); }
+    else if (cur.classList.contains('rec')) { if (cur.classList.contains('editable')) cur.click(); else if (cur._b) { const why = lockReason(cur._b); if (why) toast(why); } }
     else if (cur.classList.contains('foldable') || cur.classList.contains('grp-head')) cur.click();
   } else if (L === 'R' && !e.ctrlKey && !e.shiftKey) {   // 打开引用了这条记录的记录列表
     const b = cur.querySelector(':scope > .bl');
     if (b) { e.preventDefault(); e.stopImmediatePropagation(); b.click(); }   // 同一次按键不再交给引用列表的处理，否则刚打开就被关上
+  } else if (L === 'O' && e.shiftKey) {   // Shift+O：在右边打开
+    e.preventDefault();
+    if (view === 'journal') { const b = find(S, cur.parentNode.dataset.key); if (b && b.b.type === 'head' && b.b.proj) openCard('pj', b.b.proj); else if (b && (b.b.type === 'proj' || b.b.type === 'branch') && b.b.id) openCard('pj', b.b.id); else if (b && b.b.own && b.b.own !== 'INBOX') openCard('pj', b.b.own); }
+    else if (cur._b) openCard('day', cur._b.page, cur._b.id);
+    else { const n = cur.querySelector('.pj-name'); if (n && n.dataset.pj) openCard('pj', n.dataset.pj); }
   } else if (L === 'O' && view !== 'journal') {
     e.preventDefault();
     const b = cur.querySelector('.goto') || cur.querySelector('.pj-name');
