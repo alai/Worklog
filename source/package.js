@@ -4,7 +4,7 @@
 // 应用第一次使用时会自己建 data/，备份文件夹也由应用创建。
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), { execFileSync } = require('child_process');
 const version = process.argv[2], outDir = path.resolve(process.argv[3] || 'dist/release');
-if (!/^\d+\.\d+(\.\d+)?$/.test(version || '')) { console.error('usage: node package.js <version> [out-dir]'); process.exit(2); }
+if (!/^\d+\.\d+(\.\d+)?[a-z]?$/.test(version || '')) { console.error('usage: node package.js <version> [out-dir]'); process.exit(2); }
 const here = __dirname, name = `Worklog-${version}`, root = path.join(outDir, name);
 const fail = (msg) => { console.error('package: ' + msg); process.exit(1); };
 
