@@ -1,5 +1,7 @@
-// 把 src/ 拼成单个 HTML 文件：node build.js
+// 构建未压缩和标准压缩的两个单文件应用：npm ci，然后 node build.js
 const fs = require('fs'), r = (f) => fs.readFileSync(__dirname + '/src/' + f, 'utf8');
+const crypto = require('node:crypto');
+const { standardMinify, toolVersions } = require('./minify');
 const html = `<!DOCTYPE html>
 <!--
   Worklog — a local, plain-text project and task journal.
@@ -29,6 +31,16 @@ ${r('backup.js')}</script>
 </body>
 </html>
 `;
-fs.mkdirSync(__dirname + '/dist', { recursive: true });
-fs.writeFileSync(__dirname + '/dist/worklog.html', html);
-console.log('dist/worklog.html', (html.length / 1024).toFixed(1) + ' KB');
+(async () => {
+  const tools = toolVersions(), minified = await standardMinify(html);
+  const artifacts = { 'worklog.html': html, 'worklog.min.html': minified };
+  const manifest = { tools, policy: { topLevelMangling: false, propertyMangling: false }, files: {} };
+  fs.mkdirSync(__dirname + '/dist', { recursive: true });
+  for (const [name, content] of Object.entries(artifacts)) {
+    const bytes = Buffer.from(content, 'utf8');
+    manifest.files[name] = { bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+    fs.writeFileSync(__dirname + '/dist/' + name, bytes);
+    console.log(`dist/${name}: ${bytes.length} bytes (${(bytes.length / 1024).toFixed(2)} KiB)`);
+  }
+  fs.writeFileSync(__dirname + '/dist/build-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+})().catch(e => { console.error('build:', e.message); process.exitCode = 1; });

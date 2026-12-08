@@ -1,5 +1,5 @@
 // 生成发布包：node package.js <版本号> [输出目录]
-// 产出 <输出目录>/Worklog-<版本号>/ 和同名 .zip。只用 Node 自带的模块。
+// 产出 <输出目录>/Worklog-<版本号>/、同名 .zip 和两个 HTML。先 npm ci 安装构建/测试工具。
 // 包里刻意不放 data/ 和 backups/：用户把新包复制进工作区时，同名文件夹会被 Finder 整个替换，记录就没了。
 // 应用第一次使用时会自己建 data/，备份文件夹也由应用创建。
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), { execFileSync } = require('child_process');
@@ -13,6 +13,9 @@ execFileSync(process.execPath, [path.join(here, 'build.js')], { cwd: here, stdio
 const html = fs.readFileSync(path.join(here, 'dist/worklog.html'), 'utf8');
 const built = (html.match(/APP_VERSION = '([^']+)'/) || [])[1];
 if (built !== version) fail(`worklog.html says version ${built}, not ${version}. Update APP_VERSION in src/app.js first.`);
+const minified = fs.readFileSync(path.join(here, 'dist/worklog.min.html'), 'utf8');
+// 必须通过实际产物的核心、离线浏览器与原生文件句柄回归；失败时不改已有发布包。
+execFileSync(process.execPath, [path.join(here, 'test/release-check.js')], { cwd: here, stdio: 'inherit' });
 
 // 2. 组装目录
 fs.rmSync(root, { recursive: true, force: true });
@@ -20,6 +23,8 @@ fs.mkdirSync(root, { recursive: true });
 const put = (rel, content) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, content); };
 const tpl = (f) => fs.readFileSync(path.join(here, 'release', f), 'utf8').replaceAll('{{VERSION}}', version);
 put('worklog.html', html);
+put('worklog.min.html', minified);
+put('build-manifest.json', fs.readFileSync(path.join(here, 'dist/build-manifest.json')));
 put('README.md', tpl('README.md'));
 put('README.zh-CN.md', tpl('README.zh-CN.md'));
 put('LICENSE', tpl('LICENSE'));
@@ -35,7 +40,7 @@ const copyTree = (rel) => {
     else put(path.join('source', rel, e.name), fs.readFileSync(path.join(from, e.name)));
   }
 };
-for (const f of ['build.js', 'package.js']) put(path.join('source', f), fs.readFileSync(path.join(here, f)));
+for (const f of ['build.js', 'minify.js', 'package.js', 'package.json', 'package-lock.json', 'README.md']) put(path.join('source', f), fs.readFileSync(path.join(here, f)));
 for (const d of ['src', 'test', 'release']) copyTree(d);
 
 // 3. 检查：顶层绝不能有 data/ 或 backups/
@@ -71,7 +76,9 @@ const cd = Buffer.concat(centrals), end = Buffer.alloc(22);
 end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
 const zipPath = path.join(outDir, name + '.zip');
 fs.writeFileSync(zipPath, Buffer.concat([...locals, cd, end]));
-const htmlPath = path.join(outDir, 'worklog.html');
-fs.copyFileSync(path.join(root, 'worklog.html'), htmlPath);
 console.log(`${root}\n${zipPath}  ${entries.length} entries, ${(fs.statSync(zipPath).size / 1024).toFixed(0)} KB`);
-console.log(htmlPath);
+for (const file of ['worklog.html', 'worklog.min.html']) {
+  const dest = path.join(outDir, file);
+  fs.copyFileSync(path.join(root, file), dest);
+  console.log(dest);
+}

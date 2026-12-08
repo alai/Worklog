@@ -96,6 +96,128 @@
   --shadow: rgba(0,15,19,.55);
   color-scheme: dark;
 }
+/* 配色 Gruvbox（Pavel Pertsev，https://github.com/morhetz/gruvbox）：亮色用 faded 色，暗色用 bright 色 */
+:root[data-palette=gruvbox][data-theme=light] {
+  --gb-blue: #076678; --gb-purple: #8f3f71; --gb-yellow: #b57614; --gb-red: #9d0006; --gb-green: #79740e;
+  --bg: #fbf1c7;
+  --panel: #f9f5d7;
+  --soft: #f2e5bc;
+  --ink: #3c3836;
+  --ink2: #504945;
+  --muted: #665c54;
+  --faint: #7c6f64;
+  --on: #fbf1c7;
+  --line: #ebdbb2;
+  --line2: #d5c4a1;
+  --accent: var(--gb-blue);
+  --edit: color-mix(in srgb, var(--bg) 88%, var(--gb-blue));
+  --kind0: var(--gb-purple);
+  --todo-bg0: color-mix(in srgb, var(--bg) 84%, var(--gb-blue));
+  --todo0: color-mix(in srgb, var(--gb-blue) 85%, var(--ink));
+  --wait-bg0: color-mix(in srgb, var(--bg) 78%, var(--gb-yellow));
+  --wait0: color-mix(in srgb, var(--gb-yellow) 60%, var(--ink));
+  --done-bg: #ebdbb2;
+  --done: #665c54;
+  --warn-bg: color-mix(in srgb, var(--bg) 74%, var(--gb-yellow));
+  --warn: color-mix(in srgb, var(--gb-yellow) 55%, var(--ink));
+  --err-bg: color-mix(in srgb, var(--bg) 86%, var(--gb-red));
+  --err: var(--gb-red);
+  --ok-bg0: color-mix(in srgb, var(--bg) 80%, var(--gb-green));
+  --ok0: color-mix(in srgb, var(--gb-green) 75%, var(--ink));
+  --shadow: rgba(60,56,54,.16);
+  color-scheme: light;
+}
+:root[data-palette=gruvbox][data-theme=dark] {
+  --gb-blue: #83a598; --gb-purple: #d3869b; --gb-yellow: #fabd2f; --gb-red: #fb4934; --gb-green: #b8bb26;
+  --bg: #282828;
+  --panel: #32302f;
+  --soft: #32302f;
+  --ink: #ebdbb2;
+  --ink2: #d5c4a1;
+  --muted: #bdae93;
+  --faint: #a89984;
+  --on: #282828;
+  --line: #3c3836;
+  --line2: #504945;
+  --accent: var(--gb-blue);
+  --edit: color-mix(in srgb, var(--bg) 82%, var(--gb-blue));
+  --kind0: var(--gb-purple);
+  --todo-bg0: color-mix(in srgb, var(--bg) 76%, var(--gb-blue));
+  --todo0: color-mix(in srgb, var(--gb-blue) 70%, var(--ink));
+  --wait-bg0: color-mix(in srgb, var(--bg) 80%, var(--gb-yellow));
+  --wait0: var(--gb-yellow);
+  --done-bg: #3c3836;
+  --done: #bdae93;
+  --warn-bg: color-mix(in srgb, var(--bg) 78%, var(--gb-yellow));
+  --warn: var(--gb-yellow);
+  --err-bg: color-mix(in srgb, var(--bg) 78%, var(--gb-red));
+  --err: color-mix(in srgb, var(--gb-red) 80%, var(--ink));
+  --ok-bg0: color-mix(in srgb, var(--bg) 80%, var(--gb-green));
+  --ok0: var(--gb-green);
+  --shadow: rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+/* 配色 Catppuccin（https://catppuccin.com）：亮色用 Latte，暗色用 Mocha */
+:root[data-palette=catppuccin][data-theme=light] {
+  --cp-blue: #1e66f5; --cp-mauve: #8839ef; --cp-yellow: #df8e1d; --cp-red: #d20f39; --cp-green: #40a02b;
+  --bg: #eff1f5;
+  --panel: color-mix(in srgb, #eff1f5 60%, white);
+  --soft: #e6e9ef;
+  --ink: #4c4f69;
+  --ink2: #5c5f77;
+  --muted: #6c6f85;
+  --faint: #7c7f93;
+  --on: #eff1f5;
+  --line: #dce0e8;
+  --line2: #ccd0da;
+  --accent: var(--cp-blue);
+  --edit: color-mix(in srgb, var(--bg) 88%, var(--cp-blue));
+  --kind0: var(--cp-mauve);
+  --todo-bg0: color-mix(in srgb, var(--bg) 84%, var(--cp-blue));
+  --todo0: color-mix(in srgb, var(--cp-blue) 75%, var(--ink));
+  --wait-bg0: color-mix(in srgb, var(--bg) 78%, var(--cp-yellow));
+  --wait0: color-mix(in srgb, var(--cp-yellow) 52%, var(--ink));
+  --done-bg: #dce0e8;
+  --done: #5c5f77;
+  --warn-bg: color-mix(in srgb, var(--bg) 74%, var(--cp-yellow));
+  --warn: color-mix(in srgb, var(--cp-yellow) 48%, var(--ink));
+  --err-bg: color-mix(in srgb, var(--bg) 86%, var(--cp-red));
+  --err: color-mix(in srgb, var(--cp-red) 85%, var(--ink));
+  --ok-bg0: color-mix(in srgb, var(--bg) 80%, var(--cp-green));
+  --ok0: color-mix(in srgb, var(--cp-green) 62%, var(--ink));
+  --shadow: rgba(76,79,105,.16);
+  color-scheme: light;
+}
+:root[data-palette=catppuccin][data-theme=dark] {
+  --cp-blue: #89b4fa; --cp-mauve: #cba6f7; --cp-yellow: #f9e2af; --cp-red: #f38ba8; --cp-green: #a6e3a1;
+  --bg: #1e1e2e;
+  --panel: color-mix(in srgb, #1e1e2e 65%, #313244);
+  --soft: #181825;
+  --ink: #cdd6f4;
+  --ink2: #bac2de;
+  --muted: #a6adc8;
+  --faint: #7f849c;
+  --on: #1e1e2e;
+  --line: #313244;
+  --line2: #45475a;
+  --accent: var(--cp-blue);
+  --edit: color-mix(in srgb, var(--bg) 82%, var(--cp-blue));
+  --kind0: var(--cp-mauve);
+  --todo-bg0: color-mix(in srgb, var(--bg) 78%, var(--cp-blue));
+  --todo0: var(--cp-blue);
+  --wait-bg0: color-mix(in srgb, var(--bg) 82%, var(--cp-yellow));
+  --wait0: var(--cp-yellow);
+  --done-bg: #313244;
+  --done: #a6adc8;
+  --warn-bg: color-mix(in srgb, var(--bg) 80%, var(--cp-yellow));
+  --warn: var(--cp-yellow);
+  --err-bg: color-mix(in srgb, var(--bg) 78%, var(--cp-red));
+  --err: var(--cp-red);
+  --ok-bg0: color-mix(in srgb, var(--bg) 82%, var(--cp-green));
+  --ok0: var(--cp-green);
+  --shadow: rgba(0,0,0,.5);
+  color-scheme: dark;
+}
 /* 颜色风格：只管着色的文字和标签（人名、类型、状态、项目引用、胶囊），不动背景和界面本身 */
 :root{--person:var(--accent);--kind:var(--kind0);--todo:var(--todo0);--todo-bg:var(--todo-bg0);--wait:var(--wait0);--wait-bg:var(--wait-bg0);--ok:var(--ok0);--ok-bg:var(--ok-bg0);--done-fg:var(--done);--done-chip:var(--done-bg);--tagw:400}
 :root[data-color=soft]{--person:color-mix(in srgb,var(--accent) 45%,var(--muted));--kind:color-mix(in srgb,var(--kind0) 45%,var(--muted));--todo:color-mix(in srgb,var(--todo0) 50%,var(--muted));--todo-bg:color-mix(in srgb,var(--todo-bg0) 45%,var(--soft));--wait:color-mix(in srgb,var(--wait0) 50%,var(--muted));--wait-bg:color-mix(in srgb,var(--wait-bg0) 45%,var(--soft));--ok:color-mix(in srgb,var(--ok0) 50%,var(--muted));--ok-bg:color-mix(in srgb,var(--ok-bg0) 45%,var(--soft))}
@@ -186,7 +308,7 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 .person:hover,.kind:hover{text-decoration:underline}
 .ref{background:var(--todo-bg);color:var(--todo);border-radius:6px;padding:0 6px;font-size:14px}
 /* block 引用：带引号的原文，下方虚线提示可点；原记录删除后加删除线 */
-.dref{color:var(--accent);cursor:pointer}   /* 和 @人名、#标签一样只换颜色，不加下划线，不抢注意力 */
+.dref{color:var(--person);font-weight:var(--tagw);cursor:pointer}   /* 和 @人名完全同一套颜色：跟着 Full / Soft / Mono 和调色板走；不加下划线，不抢注意力 */
 #mentions{margin:28px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 #mentions .men-head{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
 .qref{color:var(--ink);border-bottom:1px dotted var(--line2);cursor:pointer}
@@ -1185,11 +1307,11 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.41b';
+const APP_VERSION = '0.42';
 // 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
 // 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
 const THEMES = { light: 'Light', dark: 'Dark' };
-const PALETTES = { default: 'Default', solarized: 'Solarized' };   // 色板：和亮暗独立，style.css 里每个色板各有亮、暗两段
+const PALETTES = { default: 'Default', solarized: 'Solarized', gruvbox: 'Gruvbox', catppuccin: 'Catppuccin' };   // 色板：和亮暗独立，style.css 里每个色板各有亮、暗两段
 const cfg = { chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('worklog-cfg') || '{}')); } catch (e) { /* 忽略 */ }
 function saveCfg() { try { localStorage.setItem('worklog-cfg', JSON.stringify(cfg)); } catch (e) { /* 忽略 */ } applyTheme(); }

@@ -1,0 +1,137 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+const root = path.resolve(__dirname, '..'), out = path.join(root, 'dist/checks');
+fs.mkdirSync(out, { recursive: true });
+const mock = fs.readFileSync(path.join(root, 'test/mock.js'), 'utf8');
+const smoke = fs.readFileSync(path.join(root, 'test/smoke.js'), 'utf8');
+const variants = ['original', 'standard'];
+const results = [];
+function normalize(text) {
+  return text.replace(/read \d+ ms · parse \d+ ms/g, 'read N ms · parse N ms')
+    .replace(/gz bytes=\d+/g, 'gz bytes=N')
+    .replace(/\b\d{2}:\d{2}:\d{2}\b/g, 'HH:MM:SS');
+}
+(async () => {
+  const browser = await chromium.launch(require('./browser').launchOptions());
+  try {
+    for (const variant of variants) {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: 'Asia/Taipei', offline: true, acceptDownloads: true });
+      const page = await context.newPage(), errors = [], requests = [];
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('request', r => { if (/^https?:/.test(r.url())) requests.push(r.url()); });
+      await page.clock.setFixedTime(new Date('2026-12-08T00:20:00+08:00'));
+      await page.addInitScript({ content: mock + `
+        // Hold only the app's automatic boot; the existing smoke script dispatches it after seeding files.
+        const originalAdd = document.addEventListener.bind(document);
+        document.addEventListener = function(type, fn, opts) {
+          return originalAdd(type, type === 'DOMContentLoaded' ? function(e) { if (!e.isTrusted) return fn.call(this,e); } : fn, opts);
+        };
+        let seed = 123456789;
+        const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
+        Math.random = () => rnd() / 4294967296;
+        crypto.getRandomValues = a => { for(let i=0;i<a.length;i++) a[i]=rnd() >>> 16; return a; };
+      ` });
+      const file = path.join(root, 'dist', variant === 'original' ? 'worklog.html' : 'worklog.min.html');
+      await page.goto(pathToFileURL(file).href);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await page.evaluate(s => { new Function(s)(); }, smoke);
+      await page.waitForSelector('#SMOKE,#ERR', { timeout: 90000 });
+      const log = await page.locator('#SMOKE,#ERR').allTextContents();
+      fs.writeFileSync(path.join(out, `${variant}.smoke.log`), log.join('\n'));
+      assert.equal(errors.length, 0, errors.join('\n'));
+      assert(!/ERROR |JSERR| WRONG/.test(log.join('\n')), log.join('\n').slice(-2500));
+      // The legacy smoke suite logs many booleans; assert critical outcomes explicitly.
+      const joined = log.join('\n');
+      for (const expected of [
+        'same id=true file back=true',
+        'round-trip with tricky content=true',
+        'backup keep 14: total=14',
+        'writes while held=0',
+        'restored files identical to backup=true',
+        'file has local edit: false',
+        'after keep mine: local=true',
+        'empty day writes: 0 file exists: false'
+      ]) assert(joined.includes(expected), `${variant}: missing ${expected}`);
+      // Additional assertions on the actual generated bundle.
+      const focused = await page.evaluate(code => new Function('return (' + code + ')();')(), (async () => {
+        const checks = []; const check = (ok, label) => { if (!ok) throw new Error(label); checks.push(label); };
+        const pairs = [["2034-01-01.md", "中文 😀\n--- 2034-01-02.md 5\nabcde\n"], ["2034-01-02.md", ""]];
+        check(JSON.stringify(BK.parse(await BK.gunzip(await BK.gzip(BK.bundle(pairs)))).files) === JSON.stringify(pairs), "Unicode/emoji/delimiter/empty backup round-trip");
+        let rejected = false; try { BK.parse("wrong magic"); } catch(e) { rejected = true; }
+        check(rejected, "invalid backup magic rejected");
+        const d = "2033-01-02";
+        const s1 = newState(); loadPage(s1,d,"- [[PJ/测试😀]] Project created.\n  - [TODO] A @Mandy #x\n    | line 2\n- literal `#tag @Name`\n",d); settle(s1,d); ensureIds(s1,d,d);
+        const serialized = serializePage(s1,d), s2 = newState(); loadPage(s2,d,serialized,d); settle(s2,d);
+        check(serializePage(s2,d) === serialized, "Markdown serialization byte-stable round-trip");
+        await FS.write(d,serialized); check(await FS.read(d) === serialized, "FS write/read exact text");
+        check(!await FS.changed(d), "own write metadata synchronized");
+        __ext(d + ".md",serialized + "\n"); check(await FS.changed(d), "external edit detected");
+        await FS.read(d); check(!await FS.changed(d), "read refreshes metadata");
+        await start(); await go(d); await saving;
+        H.undo.length=0; H.redo.length=0;
+        const before = serializePage(S,d); H.shadow.set(d,before);
+        const block = S.pages[d][0].children[0]; const bid = block.id;
+        histNote("regression edit"); block.text += " edited"; bump(S); dirty.add(d); histMark(d); histCommit(); await flush();
+        const after = await FS.read(d); check(after !== before, "edit persisted");
+        undoStep(false); await flush(); check(await FS.read(d) === before, "undo restores exact file bytes");
+        undoStep(true); await flush(); check(await FS.read(d) === after, "redo restores exact file bytes");
+        check(index(S).byId[bid].id === bid, "undo/redo preserves record ID");
+        const snap = await BK.current(); const blob = await BK.gzip(BK.bundle(snap));
+        const copy = await BK.browserCopy(); check(!!(copy && copy.blob), "IndexedDB backup copy readable");
+        await FS.write(d,after.replace(" edited"," corrupted")); await start();
+        await FS.write("2035-01-01","- 2035-01-01 unrelated ((ABCDEFGHI0)) ^pj(INBOX)\n");
+        await BK.restore({blob,label:"isolated regression"}); await saving;
+        check(snap.every(([n,text]) => __store.get(n)?.text === text), "restore matches every backed-up file");
+        check(__store.has("2035-01-01.md"), "restore retains unrelated file");
+        const safety = (await BK.list()).find(b => b.name.includes("before-restore"));
+        check(!!safety, "pre-restore safety backup created");
+        const prior = BK.parse(await BK.gunzip(await safety.handle.getFile())).files;
+        check(prior.some(([n,t]) => n === d + ".md" && t.includes(" corrupted")), "safety backup contains pre-restore content");
+        const save = JSON.stringify(cfg); saveCfg(); check(localStorage.getItem("worklog-cfg") === save, "configuration JSON keys and values unchanged");
+        return {checks,serialized,after};
+      }).toString());
+      assert.equal(requests.length, 0, 'Unexpected external requests');
+      // CSS/DOM snapshots across themes and views, compared below against the original.
+      const snapshots = await page.evaluate(code => new Function('return (' + code + ')();')(), (async () => {
+        const all=[];
+        for (const theme of ["light","dark"]) for (const palette of Object.keys(PALETTES)) {
+          cfg.theme=theme; cfg.palette=palette; applyTheme();
+          for(const v of ["journal","settings","working","projects"]) {
+            show(v); await document.fonts.ready;
+            // content-visibility:auto initially uses intrinsic placeholder heights.
+            // Force child layout, then wait for two paints before comparing geometry.
+            for(const e of document.querySelectorAll('#view *')) e.getBoundingClientRect();
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            await new Promise(r=>setTimeout(r,100));
+            const els=[...document.querySelectorAll("body,#nav,#journal,#view,#editor .row,.btn,.status")];
+            all.push({theme,palette,v,els:els.map(e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return [e.tagName,e.id,e.className,[...c].map(p=>[p,c.getPropertyValue(p)]).filter(([p])=>!p.startsWith("--")),[r.x,r.y,r.width,r.height]];})});
+          }
+        }
+        return all;
+      }).toString());
+      await page.screenshot({ path: path.join(out, `${variant}.png`) });
+      fs.writeFileSync(path.join(out, `${variant}.focused.json`), JSON.stringify(focused, null, 2));
+      fs.writeFileSync(path.join(out, `${variant}.styles.json`), JSON.stringify(snapshots));
+      results.push({ variant, checks: focused.checks, errors, requests, log: normalize(joined), snapshots, serialized: focused.serialized, after: focused.after });
+      console.log(`${variant}: legacy smoke completed, ${focused.checks.length} focused assertions, no page errors/network requests`);
+      await context.close();
+    }
+    const reference = results[0];
+    for (const row of results.slice(1)) {
+      assert.equal(row.serialized, reference.serialized, row.variant + ': serialization differs');
+      assert.equal(row.after, reference.after, row.variant + ': persisted edit differs');
+      // Save all smoke differences for review rather than silently masking them.
+      const a = reference.log.split('\n'), b = row.log.split('\n');
+      row.smokeDifferences = b.flatMap((s, i) => s === a[i] ? [] : [{ line: i + 1, original: a[i], actual: s }]);
+      assert.equal(row.log, reference.log, row.variant + ': behavior differs from the unminified build');
+      assert.deepEqual(row.snapshots, reference.snapshots, row.variant + ': computed styles/layout differ');
+      fs.writeFileSync(path.join(out, `${row.variant}.smoke-diff.json`), JSON.stringify(row.smokeDifferences, null, 2));
+      console.log(`${row.variant}: serialization and ${row.snapshots.length} theme/view computed-style snapshots match original; smoke differences=${row.smokeDifferences.length}`);
+    }
+    fs.writeFileSync(path.join(out,'regression-results.json'),JSON.stringify({browser:browser.version(),offline:true,results:results.map(({log,snapshots,serialized,after,...r})=>r)},null,2));
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

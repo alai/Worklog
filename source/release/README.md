@@ -6,15 +6,15 @@ A local, plain-text journal for projects and tasks. One HTML file, no server, no
 
 ## Getting started
 
-1. [Download Worklog-{{VERSION}}.zip](https://github.com/alai/Worklog/releases/download/v{{VERSION}}/Worklog-{{VERSION}}.zip), unzip it, and open `worklog.html` in desktop **Chrome or Edge**. Safari and Firefox cannot read and write local folders, so they are not supported.
+1. [Download Worklog-{{VERSION}}.zip](https://github.com/alai/Worklog/releases/download/v{{VERSION}}/Worklog-{{VERSION}}.zip), unzip it, and open `worklog.min.html` in desktop **Chrome or Edge**. Safari and Firefox cannot read and write local folders, so they are not supported.
 2. Click **Choose workspace folder**, select this `Worklog-{{VERSION}}` folder, and allow the browser to view and edit files in it.
 3. Start writing. The app creates a `data/` folder on first use and saves each day as one file there, for example `data/2026-11-15.md`.
 
-If Chrome or Edge prompts for folder access again when you open `worklog.html`, click **Reopen**.
+If Chrome or Edge prompts for folder access again when you open Worklog, click **Reopen**.
 
 ## Upgrading
 
-[Download the latest worklog.html](https://github.com/alai/Worklog/releases/latest/download/worklog.html). Close Worklog, replace your existing `worklog.html` with the downloaded file, and reopen it in Chrome or Edge.
+[Download the latest worklog.min.html](https://github.com/alai/Worklog/releases/latest/download/worklog.min.html). Close Worklog, replace your existing `worklog.min.html`, and reopen it in Chrome or Edge. If you use the unminified version, [worklog.html remains available](https://github.com/alai/Worklog/releases/latest/download/worklog.html); replace the matching filename. Both versions use the same data format. Open only one version for a workspace at a time.
 
 Release packages contain no `data/` or `backups/` folder, so copying a whole new package over your workspace cannot overwrite your records either. Keeping your records in a separate folder, for example `~/Documents/Worklog-data`, makes this even safer: in the app choose that folder with **Settings → Change folder**.
 
@@ -54,11 +54,13 @@ Pages in the sidebar: Journal (write day by day), Projects (the lifeline of each
 
 | Path | What it is |
 |---|---|
-| `worklog.html` | The application |
+| `worklog.min.html` | Standard minified application (recommended) |
+| `worklog.html` | Complete, unminified application for debugging or fallback |
+| `build-manifest.json` | Build tool versions, artifact sizes and SHA-256 hashes |
 | `data/` | Your records. Created by the app on first use, not part of the package |
 | `backups/` | Daily backups. Created by the app, not part of the package |
 | `demo/data/` | Sample data, safe to delete |
-| `source/` | Source files, tests and the build script (`node build.js` rebuilds `worklog.html`) |
+| `source/` | Full source, fixed build dependencies and regression tests; see `source/README.md` |
 | `LICENSE` | Licence |
 
 ## Licence

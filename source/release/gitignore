@@ -2,6 +2,7 @@
 /data/
 /backups/
 /source/dist/
+/source/node_modules/
 /release/
 /ads/
 /demo-big/
