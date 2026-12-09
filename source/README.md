@@ -69,7 +69,7 @@ checks artifacts that have already been built.
 Set `APP_VERSION` in `src/app.js`, then, for example:
 
 ```sh
-npm run package -- 0.42 /path/to/release-output
+npm run package -- 0.43 /path/to/release-output
 ```
 
 Packaging rebuilds, verifies the version and runs all release checks **before**

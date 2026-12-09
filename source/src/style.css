@@ -292,6 +292,8 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 .person:hover,.kind:hover{text-decoration:underline}
 .ref{background:var(--todo-bg);color:var(--todo);border-radius:6px;padding:0 6px;font-size:14px}
 /* block 引用：带引号的原文，下方虚线提示可点；原记录删除后加删除线 */
+.url{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}.url:hover{text-decoration:underline}   /* 网址和 [文字](网址)：新标签页打开 */
+del{color:var(--muted);text-decoration-color:var(--faint)}
 .dref{color:var(--person);font-weight:var(--tagw);cursor:pointer}   /* 和 @人名完全同一套颜色：跟着 Full / Soft / Mono 和调色板走；不加下划线，不抢注意力 */
 #mentions{margin:28px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 #mentions .men-head{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
@@ -521,6 +523,7 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 #cards-toggle{border:0;background:transparent;color:var(--muted);width:28px;height:28px;border-radius:6px;cursor:pointer}
 #cards-toggle:hover{background:var(--line)}
 .cards-label{font-size:12px;font-weight:600;color:var(--muted)}
+#cards-fold{margin-left:-2px}
 #cards-list{flex:1;min-height:0;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px}
 .card{background:var(--bg);border:1px solid var(--line);border-radius:8px;flex:none}
 .card-head{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 4px;border-bottom:1px solid var(--line)}

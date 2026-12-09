@@ -232,3 +232,37 @@ console.log('ALL OK');
   const ix2 = C.index(S); if (ix2 !== ix || k('2026-12-13') !== 0 || (ix2.days.get('2026-12-20') || []).length !== 1) throw new Error('day mentions retext');
   console.log('day mentions OK');
 }
+
+// ---- 少量 Markdown：链接、粗体、删除线、斜体 ----
+{
+  const C = require('../src/core.js');
+  const H = { text: (x) => x, code: (c) => '{' + c + '}', link: (u, l) => (l == null ? '<' + u + '>' : '[' + l + '|' + u + ']'), em: (k, x) => k + '(' + x + ')' };
+  const r = (t) => C.mdWalk(t, H);
+  const eq = (t, want) => assert.strictEqual(r(t), want, t);
+  eq('plain text', 'plain text');
+  eq('a **bold** b', 'a b(bold) b');
+  eq('~~old~~ new', 's(old) new');
+  eq('__it__ x', 'i(it) x');
+  eq('**a** and **b**', 'b(a) and b(b)');
+  eq('** not bold **', '** not bold **');                       // 符号必须紧贴文字
+  eq('file__name__x and snake_case', 'file__name__x and snake_case');   // __ 夹在字母中间不算
+  eq('5**2 = 25', '5**2 = 25');
+  eq('**bold __it__ ~~s~~**', 'b(bold i(it) s(s))');            // 嵌套
+  eq('\\*\\*not\\*\\* bold', '\\*\\*not\\*\\* bold');           // 转义
+  eq('**use `x**y` now**', 'b(use {`x**y`} now)');              // 代码段里的符号不算，粗体能包住代码段
+  eq('see https://example.com/a_b__c__d.', 'see <https://example.com/a_b__c__d>.');   // 句号不算网址
+  eq('(https://en.wikipedia.org/wiki/Foo_(bar))', '(<https://en.wikipedia.org/wiki/Foo_(bar)>)');   // 配对的括号留着
+  eq('see https://x.com/a，然后', 'see <https://x.com/a>，然后');   // 全角标点结束
+  eq('**https://x.com**', 'b(<https://x.com>)');
+  eq('[the doc](https://x.com/d?q=1#s) ok', '[the doc|https://x.com/d?q=1#s] ok');
+  eq('**[doc](https://x.com)**', 'b([doc|https://x.com])');
+  eq('`https://x.com` code', '{`https://x.com`} code');          // 代码段里的网址不变链接
+  eq('http:// alone', 'http:// alone');
+  eq('[[PJ/A|ab12]] [x](not-a-url)', '[[PJ/A|ab12]] [x](not-a-url)');
+  // 索引：网址里的 @ # 日期不算
+  const S = C.newState(), T = '2026-12-09';
+  C.loadPage(S, T, `<!-- worklog-schema: 0.3 -->\n- ${T} see https://medium.com/@kevin/post-2026-12-01?x=#frag and [#nope](https://x.com) #real @Ann ((ZZZZ))\n`, T);
+  const st = C.scanText(S.pages[T][0], S.pages[T][0].text, 'test01');
+  assert.deepStrictEqual([...st.tags].sort(), ['#real', '@Ann']); assert.strictEqual(st.days.size, 0);
+  console.log('markdown subset OK');
+}

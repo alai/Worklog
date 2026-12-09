@@ -428,6 +428,19 @@
       const endToast = q('#toast').textContent; kb('h'); out.push('h:' + nm()); kb('ArrowLeft'); out.push('←:' + nm());
       log.push('project pages H/L: seq=' + seq.map((x) => stats(S, today()).N[x].name).join(' > ') + ' | walk ' + out.join(' > ') + ' | at end toast="' + endToast + '"');
     }
+    // ---- 少量 Markdown：链接、粗体、删除线、斜体 ----
+    { await go('2031-07-08'); q('#add').click(); let ta = act(); ta.value = 'md **bold** ~~old~~ __it__ see https://example.com/docs/a_b?x=#frag. and [the spec](https://x.com/s) @Mandy `**raw**`'; ta.dispatchEvent(new Event('input')); ta.blur(); await sleep(60);
+      const v = qa('#editor .view').find((x) => x.textContent.startsWith('md ')), a = v ? [...v.querySelectorAll('a.url')] : [];
+      const shape = v ? ['strong', 'del', 'em'].map((t) => t + '=' + (v.querySelector(t) || {}).textContent).join(' ') : 'no view';
+      const links = a.map((x) => x.textContent + '->' + x.getAttribute('href') + (x.target === '_blank' ? '' : ' (same tab)')).join(' , ');
+      let opened = 0; const stop = (e) => { if (e.target.closest('a.url')) { opened++; e.preventDefault(); } }; document.addEventListener('click', stop);
+      a[0].click(); await sleep(30); const editing = !!q('#editor textarea:focus'); document.removeEventListener('click', stop);
+      const b = S.pages['2031-07-08'].find((x) => x.text.startsWith('md ')), tags = [...scanText(b).tags].join(' ');
+      log.push('markdown: ' + shape + ' | code kept="' + (v.querySelector('code') || {}).textContent + '" | links ' + links + ' | click link opened=' + opened + ' editing=' + editing + ' | tags=' + tags);
+      log.push('markdown export: text=' + exportLine(b.text, false, index(S)) + ' | roam=' + exportLine(b.text, true, index(S)) + ' | html=' + exportLine('**b** [d](https://x.com)', false, index(S), true));
+      show('search', 'bold old'); await sleep(20); const n1 = qa('#view .rec').length; show('search', 'the spec'); await sleep(20);
+      log.push('markdown search: "bold old"=' + n1 + ' "the spec"=' + qa('#view .rec').length);
+    }
     // ---- 日期链接和"提到这一天" ----
     { await go('2031-07-09'); q('#add').click(); let ta = act(); ta.value = 'remind @Mandy about the review on 2031-07-12, and `2031-07-12` in code'; ta.dispatchEvent(new Event('input')); ta.blur(); await sleep(60);
       const v = qa('#editor .view').find((x) => x.textContent.startsWith('remind')), links = v ? [...v.querySelectorAll('.dref')].map((x) => x.dataset.day) : [];
@@ -471,6 +484,11 @@
       kb('F', { shiftKey: true }); const hid = q('#cards').hidden, pill = !q('#cards-show').hidden && q('#cards-show').textContent, back = getComputedStyle(q('#side-toggle')).display !== 'none';
       q('#cards-show').click(); const reopened = !q('#cards').hidden;
       q('#cards-toggle').click(); const viaBtn = q('#cards').hidden; kb('F', { shiftKey: true });
+      { const g = () => q('#cards-fold'), shut = () => qa('#cards .card.shut').length + '/' + qa('#cards .card').length, t0 = g().getAttribute('aria-label') || g().title;
+        g().click(); const s1 = shut(), t1 = g().getAttribute('aria-label') || g().title; g().click(); const s2 = shut();
+        qa('#cards .card-fold')[0].click(); const s3 = shut(); g().click(); const s4 = shut(); g().click();
+        kb('Z', { shiftKey: true }); const k1 = shut(); kb('Z', { shiftKey: true }); const k2 = shut(), jf = q('#jfold').hidden ? 'n/a' : q('#jfold').title;
+        log.push('cards fold all: "' + t0 + '" -> ' + s1 + ' "' + t1 + '" -> ' + s2 + ' | one shut ' + s3 + ' -> click ' + s4 + ' | Shift+Z ' + k1 + ' -> ' + k2 + ' (journal fold untouched: ' + jf + ')'); }
       const n0 = qa('#cards .card').length; qa('#cards .card-x')[0].click(); const n1 = qa('#cards .card').length;
       qa('#cards .card-title')[0].click(); await sleep(30); const mainNow = view + ':' + (view === 'journal' ? cur : viewArg);
       for (let i = 0; i < 12 && qa('#cards .card-x').length; i++) qa('#cards .card-x')[0].click(); const allClosed = q('#cards').hidden && q('#cards-show').hidden;

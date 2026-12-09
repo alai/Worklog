@@ -26,6 +26,9 @@ function drawCards(top) {
   pill.hidden = !(L.length && cfg.cardsHidden); $('#cards-n').textContent = L.length;
   box.hidden = !open;
   if (!open) { $('#cards-list').textContent = ''; return; }   // 收起时不留旧的卡片
+  const all = L.every((c) => c.shut), g = $('#cards-fold');   // 全部收起 / 全部展开：和 Journal、Projects 标题旁的按钮一样
+  g.innerHTML = foldAllIcon(all); tip(g, all ? 'Expand all cards' : 'Collapse all cards', 'Shift+Z');
+  g.onclick = () => { for (const c of L) c.shut = !all; saveCfg(); drawCards(); };
   const list = $('#cards-list'), y = top ? 0 : list.scrollTop, ix = index(S), st = stats(S, today());
   list.textContent = '';
   for (const c of L) {
@@ -93,6 +96,7 @@ function cardBody(c, ix, st) {
 // Shift+点击：在右边打开，不离开当前页面
 function cardTarget(e) {
   const t = e.target;
+  if (t.closest('a.url')) return null;   // 网址的 Shift+点击交给浏览器
   const d = t.closest('[data-day]'); if (d) return ['day', d.dataset.day];
   const r = t.closest('[data-rec]'); if (r) { const b = index(S).byId[r.dataset.rec]; return b ? ['day', b.page, b.id] : null; }
   const p = t.closest('[data-pj]'); if (p && index(S).P[p.dataset.pj]) return ['pj', p.dataset.pj];

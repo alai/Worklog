@@ -65,6 +65,69 @@ function outsideCode(t, fn, keep = (x) => x) {   // 只对代码段以外的部�
   for (const m of t.matchAll(CODE_RE)) { out += fn(t.slice(i, m.index)) + keep(m[0]); i = m.index + m[0].length; }   // matchAll 用自己的副本：fn 里再用 CODE_RE 也不会打乱这里的位置
   return out + fn(t.slice(i));
 }
+// ---- 只支持少量 Markdown：网址和 [文字](网址)、**粗体**、~~删除线~~、__斜体__。文件里原样保存，显示时才渲染 ----
+// 代码段和链接是“原子”：里面什么都不解析；粗体等可以包住它们，也可以互相嵌套
+const MDLINK_RE = /\[([^[\]\n]+)\]\((https?:\/\/[^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)\)/g;
+const URL_RE = /(?<![A-Za-z0-9])https?:\/\/[^\s<>"'`　-〿＀-￯]+/g;   // 遇到空白、引号、全角标点就结束
+const EM_SRC = String.raw`\*\*(?=\S)(.+?)(?<=\S)\*\*|~~(?=\S)(.+?)(?<=\S)~~|(?<![A-Za-z0-9_])__(?=\S)(.+?)(?<=\S)__(?![A-Za-z0-9_])`;   // 符号必须紧贴文字；__ 前后不能紧贴字母数字（file__name__x 不算）
+const MD_HINT = /\*\*|~~|__|:\/\/|`/;
+function urlEnd(u) {   // 网址后面紧跟的句末标点不算网址；右括号只在没配对时去掉
+  for (;;) {
+    const c = u[u.length - 1];
+    if (/[.,;:!?'"*~_]/.test(c)) u = u.slice(0, -1);
+    else if ((c === ')' || c === ']') && u.split(c === ')' ? '(' : '[').length < u.split(c).length) u = u.slice(0, -1);
+    else return u;
+  }
+}
+function mdAtoms(t) {   // 代码段和链接的位置，按先后排好
+  const out = [];
+  if (t.indexOf('`') >= 0) for (const m of t.matchAll(CODE_RE)) out.push({ s: m.index, e: m.index + m[0].length, code: m[0] });
+  if (t.indexOf('://') >= 0) {
+    const tx = out.length ? maskCode(t) : t, inside = (i) => out.some((a) => i >= a.s && i < a.e);
+    for (const m of tx.matchAll(MDLINK_RE)) out.push({ s: m.index, e: m.index + m[0].length, url: m[2], label: m[1] });
+    for (const m of tx.matchAll(URL_RE)) {
+      if (inside(m.index)) continue;
+      const u = urlEnd(m[0]); if (u.length <= u.indexOf('//') + 2) continue;
+      out.push({ s: m.index, e: m.index + u.length, url: u, label: null });
+    }
+    out.sort((a, b) => a.s - b.s);
+  }
+  return out;
+}
+// 按格式走一遍：h.text 普通文字、h.code 代码段、h.link(网址, 文字或 null) 链接、h.em(种类 b/s/i, 里面已处理好的内容)
+function mdWalk(t, h) {
+  if (!MD_HINT.test(t)) return h.text(t);
+  const atoms = mdAtoms(t);
+  let mk = t;
+  if (atoms.length) { mk = ''; let i = 0; for (const a of atoms) { mk += t.slice(i, a.s) + '\u0001'.repeat(a.e - a.s); i = a.e; } mk += t.slice(i); }
+  mk = mk.replace(/\\[*~_\\]/g, '\u0002\u0002');   // 转义过的 \* \~ \_ 不算格式符号
+  const plain = (s, e) => {   // 一段没有格式的文字：按代码段和链接切开
+    let out = '', i = s;
+    for (const a of atoms) {
+      if (a.e <= s || a.s >= e) continue;
+      if (a.s > i) out += h.text(t.slice(i, a.s));
+      out += a.code ? h.code(a.code) : h.link(a.url, a.label); i = a.e;
+    }
+    return i < e ? out + h.text(t.slice(i, e)) : out;
+  };
+  const run = (s, e) => {
+    const re = new RegExp(EM_SRC, 'g'), part = mk.slice(0, e); let out = '', i = s, m;
+    re.lastIndex = s;
+    while ((m = re.exec(part))) {
+      const a = m.index, z = a + m[0].length;
+      out += plain(i, a) + h.em(m[1] != null ? 'b' : m[2] != null ? 's' : 'i', run(a + 2, z - 2)); i = z;
+    }
+    return out + plain(i, e);
+  };
+  return run(0, t.length);
+}
+// 索引用：代码段和链接里的 @ # 日期都不算（网址里常有 /@user、#section、/2026-12-01/）
+function maskMd(t) {
+  if (t.indexOf('://') < 0) return maskCode(t);
+  let out = t;
+  for (const a of mdAtoms(t)) out = out.slice(0, a.s) + ' '.repeat(a.e - a.s) + out.slice(a.e);
+  return out;
+}
 const inCode = (upto) => (upto.slice(upto.lastIndexOf('\n') + 1).split('`').length - 1) % 2 === 1;   // 光标前这一行有落单的反引号：正在代码里
 const REC_RE = new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g');   // 正文里对别的记录的引用
 const REF_RE = new RegExp(`\\[\\[PJ\\/[^\\]|\\[]+\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)`, 'g');
@@ -106,7 +169,7 @@ const DAY_RE = /(?<![A-Za-z0-9-])(?:\[\[)?(\d{4}-\d{2}-\d{2})(?:\]\])?(?![A-Za-z
 function scanText(b, t = b.text, id = b.id) {
   const hasDay = t.indexOf('-') >= 0 && /\d{4}-\d\d-\d\d/.test(t);   // 先看有没有连字符，多数记录不用跑正则
   if (!hasDay && !b.extParent && t.indexOf('@') < 0 && t.indexOf('#') < 0 && t.indexOf('((') < 0 && t.indexOf('[[') < 0) return { tags: NONE, refs: NONE, recs: NONE, days: NONE };   // 大多数记录什么都没有：不必建集合
-  const tx = maskCode(t), tags = new Set(), refs = new Set(), recs = new Set(), days = hasDay ? new Set() : NONE; let m;
+  const tx = maskMd(t), tags = new Set(), refs = new Set(), recs = new Set(), days = hasDay ? new Set() : NONE; let m;
   if (hasDay) { DAY_RE.lastIndex = 0; while ((m = DAY_RE.exec(tx))) if (validDate(m[1])) days.add(m[1]); }
   if (tx.indexOf('((') >= 0) { REC_RE.lastIndex = 0; while ((m = REC_RE.exec(tx))) if (m[1] !== id) recs.add(m[1]); }
   if (id) {
@@ -560,4 +623,4 @@ function setLife(S, id, today) {
   return { ok: true, page: b.page };
 }
 
-if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, outsideCode, inCode, retext, reorder, scanText };
+if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, maskMd, mdWalk, mdAtoms, outsideCode, inCode, retext, reorder, scanText };

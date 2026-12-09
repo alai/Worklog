@@ -28,6 +28,7 @@ function show(v, arg) {
 
 // 点到标签去标签页，点到项目引用去项目页
 function jump(e) {
+  if (e.target.closest('a.url')) return true;   // 网址：交给浏览器在新标签页打开，不进入编辑
   const dd = e.target.closest('[data-day]'), any = dd || e.target.closest('[data-rec],.person,.kind,[data-pj]');
   if (any && !cfg.cardTip && !e.target.closest('#cards')) { cfg.cardTip = 1; saveCfg(); setTimeout(() => toast('Tip: Shift+click opens it on the side, so you can keep writing here'), 400); }   // 只提示一次
   if (dd) { go(dd.dataset.day); return true; }   // 正文里的日期
@@ -474,7 +475,8 @@ function drawViewBody() {
   }
   else if (view === 'search') {
     const q = viewArg.toLowerCase(), hits = [];
-    eachBlock(S, (b) => { if (b.type !== 'raw' && b.type !== 'head' && !b.del && b.text.toLowerCase().includes(q)) hits.push(b); });
+    const md = /\*\*|~~|__|\]\(/;   // 带格式的记录再按去掉符号后的文字比一次：搜 "big deal" 也能找到 "**big** deal"
+    eachBlock(S, (b) => { if (b.type !== 'raw' && b.type !== 'head' && !b.del && (b.text.toLowerCase().includes(q) || (md.test(b.text) && mdPlain(b.text).toLowerCase().includes(q)))) hits.push(b); });
     listInto(root, hits.sort(byDateDesc), ix, { path: true });
   } else if (view === 'issues') {
     root.appendChild(el('h2', null, `Issues (${S.diags.length})`));
@@ -514,7 +516,7 @@ const KEYS = [
   ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
   ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+J/K', 'Move record (or drag its dot)']]],
   ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
-  ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
+  ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['Shift+Z', 'Collapse · expand all side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
   ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[', 'Project menu'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
 function toggleHelp() {
@@ -605,6 +607,7 @@ function navKey(e) {
   if (L === 'F' && !e.ctrlKey && e.shiftKey) { e.preventDefault(); return void toggleCards(); }   // Shift+F：右侧卡片栏
   if (L === 'F' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#nav-toggle').click(); }
   if (L === 'S' && view !== 'journal') { const g = $('#view .icon-btn.sort'); if (g) { e.preventDefault(); g.click(); } return; }
+  if (L === 'Z' && !e.ctrlKey && e.shiftKey) { const g = $('#cards-fold'); if (!$('#cards').hidden) { e.preventDefault(); g.click(); } return; }   // Shift+Z：侧栏卡片全部收起 / 展开
   if (L === 'Z' && !e.ctrlKey && !e.shiftKey) { const g = view === 'journal' ? $('#jfold') : $('#view .icon-btn.foldall'); if (g && !g.hidden) { e.preventDefault(); g.click(); } return; }
   if (view === 'project' && !e.ctrlKey && !e.shiftKey && (L === 'H' || L === 'L' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {   // 项目单页：H / ← 上一个项目，L / → 下一个
     e.preventDefault(); return void stepProject(L === 'H' || e.key === 'ArrowLeft' ? -1 : 1);

@@ -9,7 +9,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.42';
+const APP_VERSION = '0.43';
 // 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
 // 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
 const THEMES = { light: 'Light', dark: 'Dark' };
@@ -128,9 +128,16 @@ async function reloadPage(date) {
 
 // ---- 正文渲染 ----
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))`, 'g');
-// 行内代码原样显示，里面的标签、引用都不解析
-function richLine(line, P, byId) { return outsideCode(line, (part) => richPart(part, P, byId), (c) => `<code>${esc(c.slice(1, -1))}</code>`); }
+const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\*~_])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))`, 'g');
+// 行内代码原样显示，里面的标签、引用都不解析；链接同样不解析，粗体、删除线、斜体可以包住它们
+const MD_TAG = { b: 'strong', s: 'del', i: 'em' }, MD_MARK = { b: '**', s: '~~', i: '__' };
+function urlShort(u) { const s = u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return s.length > 48 ? s.slice(0, 46) + '…' : s; }   // 光秃秃的网址显示时去掉协议，太长截断；完整网址在悬停提示里
+const linkHtml = (url, label) => `<a class="url" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${esc(label == null ? urlShort(url) : label)}</a>`;
+function richLine(line, P, byId) {
+  return mdWalk(line, { text: (part) => richPart(part, P, byId), code: (c) => `<code>${esc(c.slice(1, -1))}</code>`, link: linkHtml, em: (k, x) => `<${MD_TAG[k]}>${x}</${MD_TAG[k]}>` });
+}
+// 去掉格式后的纯文字（搜索用）：链接留下文字和网址
+const mdPlain = (t) => mdWalk(t, { text: (x) => x, code: (x) => x, link: (u, l) => (l == null ? u : l + ' ' + u), em: (k, x) => x });
 function richPart(line, P, byId) {
   let out = '', i = 0, m;
   TOKEN.lastIndex = 0;
@@ -148,8 +155,14 @@ function richPart(line, P, byId) {
 // ---- 复制 Journal：文本（附带一份 HTML 给邮件）或 Roam 格式 ----
 const ROAM_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function roamDate(d) { const [y, m, n] = d.split('-').map(Number), th = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'; return `[[${ROAM_MONTH[m - 1]} ${n}${th}, ${y}]]`; }
-function exportLine(line, roam, ix) {   // 一行正文换成目标格式；代码段原样保留
-  return outsideCode(line, (t) => t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day) => {
+// 一行正文换成目标格式；代码段原样保留。纯文本去掉格式符号，链接写成“文字 (网址)”；Roam 原样保留（写法相同）；html 给邮件用
+function exportLine(line, roam, ix, html) {
+  const text = (t) => exportText(t, roam, ix);
+  if (html) return mdWalk(line, { text: (t) => esc(text(t)), code: (c) => `<code>${esc(c.slice(1, -1))}</code>`, link: (u, l) => `<a href="${esc(u)}">${esc(l == null ? u : l)}</a>`, em: (k, x) => `<${MD_TAG[k]}>${x}</${MD_TAG[k]}>` });
+  return mdWalk(line, { text, code: (c) => c, link: (u, l) => (l == null ? u : roam ? `[${l}](${u})` : `${l} (${u})`), em: (k, x) => (roam ? MD_MARK[k] + x + MD_MARK[k] : x) });
+}
+function exportText(t, roam, ix) {
+  return (t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day) => {
     if (esc1) return esc1.slice(1);
     if (day) { const d = day.replace(/[[\]]/g, ''); return validDate(d) ? (roam ? roamDate(d) : d) : day; }
     if (pj) { const path = ix.P[pj] ? projectPath(ix.P, pj) : pjName; return roam ? `[[${path.split(' / ').join('/')}]]` : path; }
@@ -167,12 +180,13 @@ function exportJournal(roam) {
     for (const b of bs) {
       if (b.del || b.type === 'raw' || (b.type === 'ord' && !hasContent(b))) continue;
       n++;
-      let first, rest = [], strong = false;
+      let first, rest = [], strong = false, hlines = null, lines0 = '';
       if (b.type === 'head') { const path = ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'); first = roam ? `[[${path.split(' / ').join('/')}]]` : path; strong = true; }
       else if (b.type === 'proj' || b.type === 'branch') { const path = b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text; first = (roam ? `[[${path.split(' / ').join('/')}]]` : path) + (b.type === 'proj' ? ' (new project)' : ' (new branch)'); strong = true; }
       else {
-        const lines = b.text.split('\n').map((l) => exportLine(l, roam, ix));
-        first = lines[0]; rest = lines.slice(1);
+        const src = b.text.split('\n'), lines = src.map((l) => exportLine(l, roam, ix));
+        first = lines0 = lines[0]; rest = lines.slice(1);
+        if (!roam) hlines = src.map((l) => exportLine(l, false, ix, true));
         if (b.status) first = (roam ? (b.status === 'DONE' ? '{{[[DONE]]}} ' : b.status === 'WAIT' ? '{{[[TODO]]}} #WAIT ' : '{{[[TODO]]}} ') : `[${b.status}${b.status === 'WAIT' && b.statusDate ? ' since ' + b.statusDate.slice(5) : ''}] `) + first;
       }
       const pad = roam ? '    '.repeat(depth) : '  '.repeat(depth);
@@ -180,7 +194,7 @@ function exportJournal(roam) {
       for (const r of rest) txt.push(roam ? `${pad}    ${r}` : `${pad}  ${r}`);   // 续行跟在同一条下面
       let kids = '';
       if (b.children.length) { if (jFold.has(b.key)) hidden += hiddenCount(b.children); else kids = walk(b.children, depth + 1); }
-      const body = [first, ...rest].map(esc).join('<br>').replace(/`([^`\n]*)`/g, '<code>$1</code>');
+      const body = hlines ? esc(first.slice(0, first.length - lines0.length)) + hlines.join('<br>') : esc(first);   // 状态前缀 + 带格式的正文
       items.push(`<li>${strong ? `<b>${body}</b>` : body}${kids}</li>`);
     }
     return items.length ? `<ul>${items.join('')}</ul>` : '';
@@ -203,13 +217,13 @@ async function copyJournal(roam) {
   return r;
 }
 // ---- block 引用 ----
-// 被引用记录第一行的纯文字：项目引用换成项目名、花括号去掉；它里面再引用别的记录时只展开一层
+// 被引用记录第一行的纯文字：项目引用换成项目名、花括号去掉、格式符号去掉、链接只留文字；它里面再引用别的记录时只展开一层
 function refText(b, depth = 0) {
   const ix = index(S);
-  return outsideCode(b.text.split('\n')[0], (t) => t
+  return mdWalk(b.text.split('\n')[0], { link: (u, l) => (l == null ? u : l), em: (k, x) => x, code: (c) => c.slice(1, -1), text: (t) => t
     .replace(new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g'), (all, id) => (depth < 1 && ix.byId[id] ? '“' + refText(ix.byId[id], depth + 1) + '”' : '…'))
     .replace(new RegExp(`\\[\\[PJ\\/([^\\]|\\[]+)\\|${ID_RE}\\]\\]`, 'g'), '$1')
-    .replace(/([@#])\{([^}\n]+)\}/g, '$1$2').replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, '$1'), (c) => c.slice(1, -1));   // 引文是纯文字：代码段只去掉反引号
+    .replace(/([@#])\{([^}\n]+)\}/g, '$1$2').replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, '$1').replace(/\\([@#[(^\\*~_])/g, '$1') });   // 引文是纯文字：代码段只去掉反引号
 }
 function refWhere(b) { const P = index(S).P; return b.own && b.own !== 'INBOX' && P[b.own] ? projectPath(P, b.own) : 'Inbox'; }
 // 正文里的 ((ID)) 显示成带引号的原文；悬停看日期和所属项目，点击跳回原记录

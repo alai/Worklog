@@ -308,6 +308,8 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 .person:hover,.kind:hover{text-decoration:underline}
 .ref{background:var(--todo-bg);color:var(--todo);border-radius:6px;padding:0 6px;font-size:14px}
 /* block 引用：带引号的原文，下方虚线提示可点；原记录删除后加删除线 */
+.url{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}.url:hover{text-decoration:underline}   /* 网址和 [文字](网址)：新标签页打开 */
+del{color:var(--muted);text-decoration-color:var(--faint)}
 .dref{color:var(--person);font-weight:var(--tagw);cursor:pointer}   /* 和 @人名完全同一套颜色：跟着 Full / Soft / Mono 和调色板走；不加下划线，不抢注意力 */
 #mentions{margin:28px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 #mentions .men-head{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
@@ -537,6 +539,7 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 #cards-toggle{border:0;background:transparent;color:var(--muted);width:28px;height:28px;border-radius:6px;cursor:pointer}
 #cards-toggle:hover{background:var(--line)}
 .cards-label{font-size:12px;font-weight:600;color:var(--muted)}
+#cards-fold{margin-left:-2px}
 #cards-list{flex:1;min-height:0;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px}
 .card{background:var(--bg);border:1px solid var(--line);border-radius:8px;flex:none}
 .card-head{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 4px;border-bottom:1px solid var(--line)}
@@ -636,7 +639,7 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
     <button class="btn ico" id="cards-show" hidden aria-label="Show side cards"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 4v12" stroke="currentColor" stroke-width="1.5"/></svg><span id="cards-n"></span></button>
   </div>
   <aside id="cards" hidden aria-label="Side cards">
-    <div id="cards-head"><button id="cards-toggle" aria-label="Hide side cards">»</button><span class="cards-label">Side</span></div>
+    <div id="cards-head"><button id="cards-toggle" aria-label="Hide side cards">»</button><span class="cards-label">Side</span><button class="icon-btn foldall" id="cards-fold"></button></div>
     <div id="cards-list"></div>
   </aside>
 </div>
@@ -715,6 +718,69 @@ function outsideCode(t, fn, keep = (x) => x) {   // 只对代码段以外的部�
   for (const m of t.matchAll(CODE_RE)) { out += fn(t.slice(i, m.index)) + keep(m[0]); i = m.index + m[0].length; }   // matchAll 用自己的副本：fn 里再用 CODE_RE 也不会打乱这里的位置
   return out + fn(t.slice(i));
 }
+// ---- 只支持少量 Markdown：网址和 [文字](网址)、**粗体**、~~删除线~~、__斜体__。文件里原样保存，显示时才渲染 ----
+// 代码段和链接是“原子”：里面什么都不解析；粗体等可以包住它们，也可以互相嵌套
+const MDLINK_RE = /\[([^[\]\n]+)\]\((https?:\/\/[^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)\)/g;
+const URL_RE = /(?<![A-Za-z0-9])https?:\/\/[^\s<>"'`　-〿＀-￯]+/g;   // 遇到空白、引号、全角标点就结束
+const EM_SRC = String.raw`\*\*(?=\S)(.+?)(?<=\S)\*\*|~~(?=\S)(.+?)(?<=\S)~~|(?<![A-Za-z0-9_])__(?=\S)(.+?)(?<=\S)__(?![A-Za-z0-9_])`;   // 符号必须紧贴文字；__ 前后不能紧贴字母数字（file__name__x 不算）
+const MD_HINT = /\*\*|~~|__|:\/\/|`/;
+function urlEnd(u) {   // 网址后面紧跟的句末标点不算网址；右括号只在没配对时去掉
+  for (;;) {
+    const c = u[u.length - 1];
+    if (/[.,;:!?'"*~_]/.test(c)) u = u.slice(0, -1);
+    else if ((c === ')' || c === ']') && u.split(c === ')' ? '(' : '[').length < u.split(c).length) u = u.slice(0, -1);
+    else return u;
+  }
+}
+function mdAtoms(t) {   // 代码段和链接的位置，按先后排好
+  const out = [];
+  if (t.indexOf('`') >= 0) for (const m of t.matchAll(CODE_RE)) out.push({ s: m.index, e: m.index + m[0].length, code: m[0] });
+  if (t.indexOf('://') >= 0) {
+    const tx = out.length ? maskCode(t) : t, inside = (i) => out.some((a) => i >= a.s && i < a.e);
+    for (const m of tx.matchAll(MDLINK_RE)) out.push({ s: m.index, e: m.index + m[0].length, url: m[2], label: m[1] });
+    for (const m of tx.matchAll(URL_RE)) {
+      if (inside(m.index)) continue;
+      const u = urlEnd(m[0]); if (u.length <= u.indexOf('//') + 2) continue;
+      out.push({ s: m.index, e: m.index + u.length, url: u, label: null });
+    }
+    out.sort((a, b) => a.s - b.s);
+  }
+  return out;
+}
+// 按格式走一遍：h.text 普通文字、h.code 代码段、h.link(网址, 文字或 null) 链接、h.em(种类 b/s/i, 里面已处理好的内容)
+function mdWalk(t, h) {
+  if (!MD_HINT.test(t)) return h.text(t);
+  const atoms = mdAtoms(t);
+  let mk = t;
+  if (atoms.length) { mk = ''; let i = 0; for (const a of atoms) { mk += t.slice(i, a.s) + '\u0001'.repeat(a.e - a.s); i = a.e; } mk += t.slice(i); }
+  mk = mk.replace(/\\[*~_\\]/g, '\u0002\u0002');   // 转义过的 \* \~ \_ 不算格式符号
+  const plain = (s, e) => {   // 一段没有格式的文字：按代码段和链接切开
+    let out = '', i = s;
+    for (const a of atoms) {
+      if (a.e <= s || a.s >= e) continue;
+      if (a.s > i) out += h.text(t.slice(i, a.s));
+      out += a.code ? h.code(a.code) : h.link(a.url, a.label); i = a.e;
+    }
+    return i < e ? out + h.text(t.slice(i, e)) : out;
+  };
+  const run = (s, e) => {
+    const re = new RegExp(EM_SRC, 'g'), part = mk.slice(0, e); let out = '', i = s, m;
+    re.lastIndex = s;
+    while ((m = re.exec(part))) {
+      const a = m.index, z = a + m[0].length;
+      out += plain(i, a) + h.em(m[1] != null ? 'b' : m[2] != null ? 's' : 'i', run(a + 2, z - 2)); i = z;
+    }
+    return out + plain(i, e);
+  };
+  return run(0, t.length);
+}
+// 索引用：代码段和链接里的 @ # 日期都不算（网址里常有 /@user、#section、/2026-12-01/）
+function maskMd(t) {
+  if (t.indexOf('://') < 0) return maskCode(t);
+  let out = t;
+  for (const a of mdAtoms(t)) out = out.slice(0, a.s) + ' '.repeat(a.e - a.s) + out.slice(a.e);
+  return out;
+}
 const inCode = (upto) => (upto.slice(upto.lastIndexOf('\n') + 1).split('`').length - 1) % 2 === 1;   // 光标前这一行有落单的反引号：正在代码里
 const REC_RE = new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g');   // 正文里对别的记录的引用
 const REF_RE = new RegExp(`\\[\\[PJ\\/[^\\]|\\[]+\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)`, 'g');
@@ -756,7 +822,7 @@ const DAY_RE = /(?<![A-Za-z0-9-])(?:\[\[)?(\d{4}-\d{2}-\d{2})(?:\]\])?(?![A-Za-z
 function scanText(b, t = b.text, id = b.id) {
   const hasDay = t.indexOf('-') >= 0 && /\d{4}-\d\d-\d\d/.test(t);   // 先看有没有连字符，多数记录不用跑正则
   if (!hasDay && !b.extParent && t.indexOf('@') < 0 && t.indexOf('#') < 0 && t.indexOf('((') < 0 && t.indexOf('[[') < 0) return { tags: NONE, refs: NONE, recs: NONE, days: NONE };   // 大多数记录什么都没有：不必建集合
-  const tx = maskCode(t), tags = new Set(), refs = new Set(), recs = new Set(), days = hasDay ? new Set() : NONE; let m;
+  const tx = maskMd(t), tags = new Set(), refs = new Set(), recs = new Set(), days = hasDay ? new Set() : NONE; let m;
   if (hasDay) { DAY_RE.lastIndex = 0; while ((m = DAY_RE.exec(tx))) if (validDate(m[1])) days.add(m[1]); }
   if (tx.indexOf('((') >= 0) { REC_RE.lastIndex = 0; while ((m = REC_RE.exec(tx))) if (m[1] !== id) recs.add(m[1]); }
   if (id) {
@@ -1210,7 +1276,7 @@ function setLife(S, id, today) {
   return { ok: true, page: b.page };
 }
 
-if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, outsideCode, inCode, retext, reorder, scanText };
+if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, maskMd, mdWalk, mdAtoms, outsideCode, inCode, retext, reorder, scanText };
 
 // 本地目录读写层：File System Access API。window.__mockDir 存在时用它代替真实目录（测试用）。
 const FS = {
@@ -1307,7 +1373,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.42';
+const APP_VERSION = '0.43';
 // 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
 // 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
 const THEMES = { light: 'Light', dark: 'Dark' };
@@ -1426,9 +1492,16 @@ async function reloadPage(date) {
 
 // ---- 正文渲染 ----
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))`, 'g');
-// 行内代码原样显示，里面的标签、引用都不解析
-function richLine(line, P, byId) { return outsideCode(line, (part) => richPart(part, P, byId), (c) => `<code>${esc(c.slice(1, -1))}</code>`); }
+const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\*~_])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))`, 'g');
+// 行内代码原样显示，里面的标签、引用都不解析；链接同样不解析，粗体、删除线、斜体可以包住它们
+const MD_TAG = { b: 'strong', s: 'del', i: 'em' }, MD_MARK = { b: '**', s: '~~', i: '__' };
+function urlShort(u) { const s = u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return s.length > 48 ? s.slice(0, 46) + '…' : s; }   // 光秃秃的网址显示时去掉协议，太长截断；完整网址在悬停提示里
+const linkHtml = (url, label) => `<a class="url" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${esc(label == null ? urlShort(url) : label)}</a>`;
+function richLine(line, P, byId) {
+  return mdWalk(line, { text: (part) => richPart(part, P, byId), code: (c) => `<code>${esc(c.slice(1, -1))}</code>`, link: linkHtml, em: (k, x) => `<${MD_TAG[k]}>${x}</${MD_TAG[k]}>` });
+}
+// 去掉格式后的纯文字（搜索用）：链接留下文字和网址
+const mdPlain = (t) => mdWalk(t, { text: (x) => x, code: (x) => x, link: (u, l) => (l == null ? u : l + ' ' + u), em: (k, x) => x });
 function richPart(line, P, byId) {
   let out = '', i = 0, m;
   TOKEN.lastIndex = 0;
@@ -1446,8 +1519,14 @@ function richPart(line, P, byId) {
 // ---- 复制 Journal：文本（附带一份 HTML 给邮件）或 Roam 格式 ----
 const ROAM_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function roamDate(d) { const [y, m, n] = d.split('-').map(Number), th = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'; return `[[${ROAM_MONTH[m - 1]} ${n}${th}, ${y}]]`; }
-function exportLine(line, roam, ix) {   // 一行正文换成目标格式；代码段原样保留
-  return outsideCode(line, (t) => t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day) => {
+// 一行正文换成目标格式；代码段原样保留。纯文本去掉格式符号，链接写成“文字 (网址)”；Roam 原样保留（写法相同）；html 给邮件用
+function exportLine(line, roam, ix, html) {
+  const text = (t) => exportText(t, roam, ix);
+  if (html) return mdWalk(line, { text: (t) => esc(text(t)), code: (c) => `<code>${esc(c.slice(1, -1))}</code>`, link: (u, l) => `<a href="${esc(u)}">${esc(l == null ? u : l)}</a>`, em: (k, x) => `<${MD_TAG[k]}>${x}</${MD_TAG[k]}>` });
+  return mdWalk(line, { text, code: (c) => c, link: (u, l) => (l == null ? u : roam ? `[${l}](${u})` : `${l} (${u})`), em: (k, x) => (roam ? MD_MARK[k] + x + MD_MARK[k] : x) });
+}
+function exportText(t, roam, ix) {
+  return (t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day) => {
     if (esc1) return esc1.slice(1);
     if (day) { const d = day.replace(/[[\]]/g, ''); return validDate(d) ? (roam ? roamDate(d) : d) : day; }
     if (pj) { const path = ix.P[pj] ? projectPath(ix.P, pj) : pjName; return roam ? `[[${path.split(' / ').join('/')}]]` : path; }
@@ -1465,12 +1544,13 @@ function exportJournal(roam) {
     for (const b of bs) {
       if (b.del || b.type === 'raw' || (b.type === 'ord' && !hasContent(b))) continue;
       n++;
-      let first, rest = [], strong = false;
+      let first, rest = [], strong = false, hlines = null, lines0 = '';
       if (b.type === 'head') { const path = ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'); first = roam ? `[[${path.split(' / ').join('/')}]]` : path; strong = true; }
       else if (b.type === 'proj' || b.type === 'branch') { const path = b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text; first = (roam ? `[[${path.split(' / ').join('/')}]]` : path) + (b.type === 'proj' ? ' (new project)' : ' (new branch)'); strong = true; }
       else {
-        const lines = b.text.split('\n').map((l) => exportLine(l, roam, ix));
-        first = lines[0]; rest = lines.slice(1);
+        const src = b.text.split('\n'), lines = src.map((l) => exportLine(l, roam, ix));
+        first = lines0 = lines[0]; rest = lines.slice(1);
+        if (!roam) hlines = src.map((l) => exportLine(l, false, ix, true));
         if (b.status) first = (roam ? (b.status === 'DONE' ? '{{[[DONE]]}} ' : b.status === 'WAIT' ? '{{[[TODO]]}} #WAIT ' : '{{[[TODO]]}} ') : `[${b.status}${b.status === 'WAIT' && b.statusDate ? ' since ' + b.statusDate.slice(5) : ''}] `) + first;
       }
       const pad = roam ? '    '.repeat(depth) : '  '.repeat(depth);
@@ -1478,7 +1558,7 @@ function exportJournal(roam) {
       for (const r of rest) txt.push(roam ? `${pad}    ${r}` : `${pad}  ${r}`);   // 续行跟在同一条下面
       let kids = '';
       if (b.children.length) { if (jFold.has(b.key)) hidden += hiddenCount(b.children); else kids = walk(b.children, depth + 1); }
-      const body = [first, ...rest].map(esc).join('<br>').replace(/`([^`\n]*)`/g, '<code>$1</code>');
+      const body = hlines ? esc(first.slice(0, first.length - lines0.length)) + hlines.join('<br>') : esc(first);   // 状态前缀 + 带格式的正文
       items.push(`<li>${strong ? `<b>${body}</b>` : body}${kids}</li>`);
     }
     return items.length ? `<ul>${items.join('')}</ul>` : '';
@@ -1501,13 +1581,13 @@ async function copyJournal(roam) {
   return r;
 }
 // ---- block 引用 ----
-// 被引用记录第一行的纯文字：项目引用换成项目名、花括号去掉；它里面再引用别的记录时只展开一层
+// 被引用记录第一行的纯文字：项目引用换成项目名、花括号去掉、格式符号去掉、链接只留文字；它里面再引用别的记录时只展开一层
 function refText(b, depth = 0) {
   const ix = index(S);
-  return outsideCode(b.text.split('\n')[0], (t) => t
+  return mdWalk(b.text.split('\n')[0], { link: (u, l) => (l == null ? u : l), em: (k, x) => x, code: (c) => c.slice(1, -1), text: (t) => t
     .replace(new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g'), (all, id) => (depth < 1 && ix.byId[id] ? '“' + refText(ix.byId[id], depth + 1) + '”' : '…'))
     .replace(new RegExp(`\\[\\[PJ\\/([^\\]|\\[]+)\\|${ID_RE}\\]\\]`, 'g'), '$1')
-    .replace(/([@#])\{([^}\n]+)\}/g, '$1$2').replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, '$1'), (c) => c.slice(1, -1));   // 引文是纯文字：代码段只去掉反引号
+    .replace(/([@#])\{([^}\n]+)\}/g, '$1$2').replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, '$1').replace(/\\([@#[(^\\*~_])/g, '$1') });   // 引文是纯文字：代码段只去掉反引号
 }
 function refWhere(b) { const P = index(S).P; return b.own && b.own !== 'INBOX' && P[b.own] ? projectPath(P, b.own) : 'Inbox'; }
 // 正文里的 ((ID)) 显示成带引号的原文；悬停看日期和所属项目，点击跳回原记录
@@ -2147,6 +2227,7 @@ function show(v, arg) {
 
 // 点到标签去标签页，点到项目引用去项目页
 function jump(e) {
+  if (e.target.closest('a.url')) return true;   // 网址：交给浏览器在新标签页打开，不进入编辑
   const dd = e.target.closest('[data-day]'), any = dd || e.target.closest('[data-rec],.person,.kind,[data-pj]');
   if (any && !cfg.cardTip && !e.target.closest('#cards')) { cfg.cardTip = 1; saveCfg(); setTimeout(() => toast('Tip: Shift+click opens it on the side, so you can keep writing here'), 400); }   // 只提示一次
   if (dd) { go(dd.dataset.day); return true; }   // 正文里的日期
@@ -2593,7 +2674,8 @@ function drawViewBody() {
   }
   else if (view === 'search') {
     const q = viewArg.toLowerCase(), hits = [];
-    eachBlock(S, (b) => { if (b.type !== 'raw' && b.type !== 'head' && !b.del && b.text.toLowerCase().includes(q)) hits.push(b); });
+    const md = /\*\*|~~|__|\]\(/;   // 带格式的记录再按去掉符号后的文字比一次：搜 "big deal" 也能找到 "**big** deal"
+    eachBlock(S, (b) => { if (b.type !== 'raw' && b.type !== 'head' && !b.del && (b.text.toLowerCase().includes(q) || (md.test(b.text) && mdPlain(b.text).toLowerCase().includes(q)))) hits.push(b); });
     listInto(root, hits.sort(byDateDesc), ix, { path: true });
   } else if (view === 'issues') {
     root.appendChild(el('h2', null, `Issues (${S.diags.length})`));
@@ -2633,7 +2715,7 @@ const KEYS = [
   ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
   ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+J/K', 'Move record (or drag its dot)']]],
   ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
-  ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
+  ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['Shift+Z', 'Collapse · expand all side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
   ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[', 'Project menu'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
 function toggleHelp() {
@@ -2724,6 +2806,7 @@ function navKey(e) {
   if (L === 'F' && !e.ctrlKey && e.shiftKey) { e.preventDefault(); return void toggleCards(); }   // Shift+F：右侧卡片栏
   if (L === 'F' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#nav-toggle').click(); }
   if (L === 'S' && view !== 'journal') { const g = $('#view .icon-btn.sort'); if (g) { e.preventDefault(); g.click(); } return; }
+  if (L === 'Z' && !e.ctrlKey && e.shiftKey) { const g = $('#cards-fold'); if (!$('#cards').hidden) { e.preventDefault(); g.click(); } return; }   // Shift+Z：侧栏卡片全部收起 / 展开
   if (L === 'Z' && !e.ctrlKey && !e.shiftKey) { const g = view === 'journal' ? $('#jfold') : $('#view .icon-btn.foldall'); if (g && !g.hidden) { e.preventDefault(); g.click(); } return; }
   if (view === 'project' && !e.ctrlKey && !e.shiftKey && (L === 'H' || L === 'L' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {   // 项目单页：H / ← 上一个项目，L / → 下一个
     e.preventDefault(); return void stepProject(L === 'H' || e.key === 'ArrowLeft' ? -1 : 1);
@@ -3029,6 +3112,9 @@ function drawCards(top) {
   pill.hidden = !(L.length && cfg.cardsHidden); $('#cards-n').textContent = L.length;
   box.hidden = !open;
   if (!open) { $('#cards-list').textContent = ''; return; }   // 收起时不留旧的卡片
+  const all = L.every((c) => c.shut), g = $('#cards-fold');   // 全部收起 / 全部展开：和 Journal、Projects 标题旁的按钮一样
+  g.innerHTML = foldAllIcon(all); tip(g, all ? 'Expand all cards' : 'Collapse all cards', 'Shift+Z');
+  g.onclick = () => { for (const c of L) c.shut = !all; saveCfg(); drawCards(); };
   const list = $('#cards-list'), y = top ? 0 : list.scrollTop, ix = index(S), st = stats(S, today());
   list.textContent = '';
   for (const c of L) {
@@ -3096,6 +3182,7 @@ function cardBody(c, ix, st) {
 // Shift+点击：在右边打开，不离开当前页面
 function cardTarget(e) {
   const t = e.target;
+  if (t.closest('a.url')) return null;   // 网址的 Shift+点击交给浏览器
   const d = t.closest('[data-day]'); if (d) return ['day', d.dataset.day];
   const r = t.closest('[data-rec]'); if (r) { const b = index(S).byId[r.dataset.rec]; return b ? ['day', b.page, b.id] : null; }
   const p = t.closest('[data-pj]'); if (p && index(S).P[p.dataset.pj]) return ['pj', p.dataset.pj];
