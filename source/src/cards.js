@@ -79,9 +79,9 @@ function cardBody(c, ix, st) {
   let recs;
   if (c.t === 'pj') {
     const p = st.N[c.a]; if (!p) { body.appendChild(empty('This project no longer exists.')); return body; }
-    body.appendChild(el('div', 'card-meta', `${p.status} · (${p.days}) days · (${p.subTodo}) todos · (${p.subWait}) waiting`));
+    body.appendChild(el('div', 'card-meta', `${p.status} · (${p.days}) days · ${p.subDoing ? `(${p.subDoing}) doing · ` : ''}(${p.subTodo}) todos · (${p.subWait}) waiting`));
     recs = []; for (const [k] of subtree(c.a, st)) for (const b of ix.byProj.get(k) || []) if (!b.del) recs.push(b);
-    const open = recs.filter((b) => b.status === 'TODO' || b.status === 'WAIT').sort(byStart(true));
+    const open = doingFirst(recs.filter(isOpen).sort(byStart(true)));
     if (open.length) { body.appendChild(el('div', 'card-sub', `Open (${open.length})`)); for (const b of open.slice(0, CARD_ROWS)) body.appendChild(recLine(b, ix, { jumpOnly: true, path: b.own !== c.a, short: true })); }
     body.appendChild(el('div', 'card-sub', `Recent records (${recs.length})`));
   } else {

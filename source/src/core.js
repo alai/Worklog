@@ -220,8 +220,8 @@ function ownerAt(S, key) {
 }
 
 // ---- 正规化 ----
-const RE_ST = new RegExp(`^\\[(TODO|WAIT|DONE)(?::(${DATE_RE}))?\\]\\s*`);
-const RE_ST_END = new RegExp(`\\s*\\[(TODO|WAIT|DONE)(?::(${DATE_RE}))?\\]$`);
+const RE_ST = new RegExp(`^\\[(TODO|WAIT|DOING|DONE)(?::(${DATE_RE}))?\\]\\s*`);
+const RE_ST_END = new RegExp(`\\s*\\[(TODO|WAIT|DOING|DONE)(?::(${DATE_RE}))?\\]$`);
 const RE_PURE = new RegExp(`^\\[\\[PJ\\/[^\\]|\\[]+\\|(${ID_RE})\\]\\]$`);
 
 function normalizeRefs(S, text) {
@@ -536,9 +536,17 @@ function deleteBlock(S, key, today) {
 function cycleStatus(S, key, today) {
   const { b } = find(S, key);
   if (b.type !== 'ord') return false;
-  const order = [null, 'TODO', 'WAIT', 'DONE'];
+  const order = [null, 'TODO', 'WAIT', 'DOING', 'DONE'];   // TODO 收集箱 → WAIT 交出去等回复 → DOING 眼下在做 → DONE
   b.status = order[(order.indexOf(b.status) + 1) % order.length];
   b.statusDate = b.status ? today : null;
+  bump(S); return true;
+}
+
+// N 键：挑出来做（任何状态 → DOING），再按一下放回收集箱（DOING → TODO）
+function toggleDoing(S, key, today) {
+  const { b } = find(S, key);
+  if (b.type !== 'ord') return false;
+  b.status = b.status === 'DOING' ? 'TODO' : 'DOING'; b.statusDate = today;
   bump(S); return true;
 }
 
@@ -572,11 +580,14 @@ function daysBetween(a, b) {
   const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
+// 未完成的三种状态：TODO / WAIT / DOING（值是 stats 里计数的字段名）
+const OPEN_ST = { TODO: 'todo', WAIT: 'wait', DOING: 'doing' };
+const isOpen = (b) => !!OPEN_ST[b.status];
 let scache = { S: null, ver: -1, today: null };
 function stats(S, today) {
   if (scache.S === S && scache.ver === S.ver && scache.today === today) return scache;
   const ix = index(S), N = {}, open = [], inbox = [];
-  for (const id in ix.P) N[id] = { ...ix.P[id], kids: [], todo: 0, wait: 0, events: [], last: ix.P[id].date || '' };
+  for (const id in ix.P) N[id] = { ...ix.P[id], kids: [], todo: 0, wait: 0, doing: 0, events: [], last: ix.P[id].date || '' };
   for (const id in N) { const p = N[id]; if (p.type === 'branch' && N[p.parent]) N[p.parent].kids.push(id); }
   for (const [own, list] of ix.byProj) {
     const n = N[own];
@@ -584,7 +595,7 @@ function stats(S, today) {
       if (b.del) continue;
       if (own === 'INBOX') inbox.push(b);
       if (n) { const d = b.statusDate && b.statusDate > b.date ? b.statusDate : b.date; if (d && d > n.last) n.last = d; }   // 最近一次有记录或改状态的日子
-      if (b.status === 'TODO' || b.status === 'WAIT') { open.push(b); if (n) { if (b.status === 'TODO') n.todo++; else n.wait++; } }
+      if (OPEN_ST[b.status]) { open.push(b); if (n) n[OPEN_ST[b.status]]++; }
       else if (!b.status && n) n.events.push(b);
     }
   }
@@ -593,10 +604,10 @@ function stats(S, today) {
     const p = N[id];
     p.closed = closedAbove || !!p.life;
     p.events.sort(cmp); p.kids.sort((a, b) => cmp(N[a], N[b]));
-    p.subTodo = p.todo; p.subWait = p.wait; p.subEvents = p.events.length; p.subLast = p.last;
-    if (depth < 30) for (const k of p.kids) { roll(k, p.closed, depth + 1); p.subTodo += N[k].subTodo; p.subWait += N[k].subWait; p.subEvents += N[k].subEvents; if (N[k].subLast > p.subLast) p.subLast = N[k].subLast; }
+    p.subTodo = p.todo; p.subWait = p.wait; p.subDoing = p.doing; p.subEvents = p.events.length; p.subLast = p.last;
+    if (depth < 30) for (const k of p.kids) { roll(k, p.closed, depth + 1); p.subTodo += N[k].subTodo; p.subWait += N[k].subWait; p.subDoing += N[k].subDoing; p.subEvents += N[k].subEvents; if (N[k].subLast > p.subLast) p.subLast = N[k].subLast; }
     p.quiet = p.closed || !p.subLast ? 0 : Math.max(0, daysBetween(p.subLast, today));   // 包括分支在内，多少天没有新记录
-    p.status = p.life ? (p.type === 'proj' ? 'archived' : 'completed') : (p.subTodo + p.subWait ? 'ongoing' : 'ready');
+    p.status = p.life ? (p.type === 'proj' ? 'archived' : 'completed') : (p.subTodo + p.subWait + p.subDoing ? 'ongoing' : 'ready');
     p.days = daysBetween(p.date, p.life || today) + 1;
   };
   const tops = [];
@@ -615,12 +626,12 @@ function setLife(S, id, today) {
     if (par && par.closed) return { ok: false, msg: 'The parent project is closed. Reopen it first' };
     b.life = null;
   } else {
-    const n = p.subTodo + p.subWait;
-    if (n) return { ok: false, msg: `${n} open TODO or WAIT ${n === 1 ? 'item' : 'items'} left. Close them first` };
+    const n = p.subTodo + p.subWait + p.subDoing;
+    if (n) return { ok: false, msg: `${n} open TODO, WAIT or DOING ${n === 1 ? 'item' : 'items'} left. Close them first` };
     b.life = today;
   }
   bump(S);
   return { ok: true, page: b.page };
 }
 
-if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, maskCode, maskMd, mdWalk, mdAtoms, outsideCode, inCode, retext, reorder, scanText };
+if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, OPEN_ST, isOpen, toggleDoing, maskCode, maskMd, mdWalk, mdAtoms, outsideCode, inCode, retext, reorder, scanText };

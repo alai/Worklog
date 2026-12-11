@@ -97,7 +97,7 @@ function editRec(r, t, b, o) {
     if (!ta.value.trim()) { b.text = before; toast('Empty text ignored. Delete records in the journal.'); }
     else { b.text = ta.value; commitBlock(S, b, today()); if (b.text !== before) retext(S, b); }   // 只改了文字也要保存：以前这里漏掉了，改动只留在内存里
     const opt = { ...o, noStatus: false, stale: false };
-    if (o.age != null && b.statusDate) { opt.age = Math.max(0, daysBetween(b.statusDate, today())); opt.stale = (b.status === 'TODO' || b.status === 'WAIT') && opt.age >= cfg.stale; }
+    if (o.age != null && b.statusDate) { opt.age = Math.max(0, daysBetween(b.statusDate, today())); opt.stale = isOpen(b) && opt.age >= cfg.stale; }
     const fresh = recLine(b, index(S), opt);
     if (r.classList.contains('cur')) fresh.classList.add('cur');
     r.replaceWith(fresh);
@@ -198,7 +198,7 @@ function drawProject(id, st, ix, top) {
 function subtree(id, st, out = [], depth = 0) { out.push([id, depth]); if (depth < 30) for (const k of st.N[id].kids) subtree(k, st, out, depth + 1); return out; }
 function drawGraph(id, st, W) {
   const t = today(), root = st.N[id], lanes = subtree(id, st), end = root.life || t, span = Math.max(1, daysBetween(root.date, end));
-  const metaLen = Math.max(0, ...lanes.map(([pid]) => { const p = st.N[pid]; return (p.todo ? 10 : 0) + (p.wait ? 12 : 0) + (p.todo && p.wait ? 3 : 0); }));
+  const metaLen = Math.max(0, ...lanes.map(([pid]) => { const p = st.N[pid]; const n = [p.doing && 10, p.todo && 10, p.wait && 12].filter(Boolean); return n.reduce((a, b) => a + b, 0) + 3 * Math.max(0, n.length - 1); }));
   const L = Math.round(Math.min(220, W * 0.3)), R = Math.round(Math.min(190, Math.max(40, metaLen * 6 + 24))), TOP = 26, H = 30, x0 = L, x1 = Math.max(L + 160, W - R), h = TOP + lanes.length * H + 8;
   const x = (d) => x0 + Math.min(1, Math.max(0, daysBetween(root.date, d) / span)) * (x1 - x0);
   const step = [1, 2, 7, 14, 30, 60, 90, 180, 365].find((s) => span / s <= 8) || 730, row = new Map();
@@ -217,7 +217,7 @@ function drawGraph(id, st, W) {
     if (p.life) g += `<rect class="g-end" x="${b - 1.5}" y="${y - 6}" width="3" height="12" rx="1"/>`;
     const fit = Math.max(6, Math.floor((L - 16 - depth * 14) / 7.2));   // 按标签栏的实际宽度截断
     g += `<text class="g-name${i ? '' : ' main'}" data-pj="${pid}" x="${8 + depth * 14}" y="${y + 4}"><title>${esc(projectPath(index(S).P, pid))}</title>${esc(p.name.length > fit ? p.name.slice(0, fit - 1) + '…' : p.name)}</text>`;
-    const m = []; if (p.todo) m.push(`(${p.todo}) todos`); if (p.wait) m.push(`(${p.wait}) waiting`);
+    const m = []; if (p.doing) m.push(`(${p.doing}) doing`); if (p.todo) m.push(`(${p.todo}) todos`); if (p.wait) m.push(`(${p.wait}) waiting`);
     g += `<text class="g-meta" x="${x1 + 14}" y="${y + 4}">${m.join(' · ')}</text>`;
     for (const e of p.events) { const l = days.get(e.date); if (l) l.push(e); else days.set(e.date, [e]); }
     for (const [d, l] of days) g += `<circle class="g-dot" data-date="${d}" data-key="${l[0].key}" cx="${x(d)}" cy="${y}" r="${l.length > 1 ? 5.5 : 4}"><title>${esc(d + '\n' + l.map((e) => e.text.split('\n')[0]).join('\n'))}</title></circle>`;
@@ -242,7 +242,7 @@ function drawProjectPage(root, id, st, ix) {
   root.appendChild(drawGraph(id, st, Math.max(440, root.clientWidth - 48)));
   const ids = subtree(id, st).map((x) => x[0]), recs = [];
   for (const k of ids) for (const b of ix.byProj.get(k) || []) if (!b.del) recs.push(b);
-  const pageNew = newest('pageOrder', true), open = recs.filter((b) => b.status === 'TODO' || b.status === 'WAIT').sort(byStart(pageNew));
+  const pageNew = newest('pageOrder', true), open = doingFirst(recs.filter(isOpen).sort(byStart(pageNew)));
   root.appendChild(el('h2', null, `Open (${open.length})`));
   if (!open.length) root.appendChild(empty('Nothing open.'));
   for (const b of open) { const age = Math.max(0, daysBetween(b.statusDate || b.date, t)); root.appendChild(recLine(b, ix, { path: b.own !== id, age, stale: age >= cfg.stale, short: true })); }
@@ -275,14 +275,15 @@ function groupBtn(key) {
   g.onclick = () => { cfg[key] = !cfg[key]; saveCfg(); drawView(); };
   return g;
 }
-function drawGroups(root, list, st, ix, opt) {
+const doingFirst = (a) => a.filter((b) => b.status === 'DOING').concat(a.filter((b) => b.status !== 'DOING'));   // 项目页、卡片里的未完成列表：眼下在做的排最前
+function drawGroups(root, list, st, ix, opt, pre = '') {   // pre：同一页里有两处分组时（DOING 栏和 TODO 栏）各记各的收起状态
   const groups = new Map(), order = [];
   for (const b of list) { const k = ix.P[b.own] ? b.own : 'INBOX'; let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(b); }
   for (const t of st.tops) for (const [id] of subtree(t, st)) if (groups.has(id)) order.push(id);
   for (const k of groups.keys()) if (k !== 'INBOX' && !order.includes(k)) order.push(k);
   if (groups.has('INBOX')) order.push('INBOX');
   for (const k of order) {
-    const fk = view + ':' + (viewArg || '') + ':' + k, folded = grpFold.has(fk), h = el('h3', 'group grp-head' + (folded ? ' shut' : '')), items = groups.get(k), f = foldBtn(folded);
+    const fk = view + ':' + (viewArg || '') + ':' + pre + k, folded = grpFold.has(fk), h = el('h3', 'group grp-head' + (folded ? ' shut' : '')), items = groups.get(k), f = foldBtn(folded);
     f.setAttribute('aria-expanded', String(!folded));
     h.appendChild(f);
     const lab = el('span', 'grp-label');
@@ -301,7 +302,7 @@ function drawGroups(root, list, st, ix, opt) {
     root.appendChild(h);
     if (!folded) for (const b of items) root.appendChild(recLine(b, ix, opt(b)));
   }
-  return order.map((k) => view + ':' + (viewArg || '') + ':' + k);
+  return order.map((k) => view + ':' + (viewArg || '') + ':' + pre + k);
 }
 // 分组状态下的全部收起 / 展开（不分组时没有可收的东西，不显示）
 // 项目单页之间前后翻：顺序和 Projects（或 Archive）页上从上到下看到的一致，分支紧跟在它的项目后面
@@ -445,9 +446,23 @@ function drawViewBody() {
     const only = cfg.workOnly === 'TODO' || cfg.workOnly === 'WAIT' ? cfg.workOnly : null, cols = el('div', 'cols' + (only ? ' only-' + only.toLowerCase() : ''));
     h1.append(groupBtn('workGroup'), sortBtn('workOrder', false), wfBtn());
     const pass = wfFilter(root, ix, st.open);
-    const keys = new Set();
+    const keys = new Set(), sorter = byStart(newest('workOrder', false));
+    const opt = (b) => { const age = Math.max(0, daysBetween(b.statusDate || b.date, t)); return { path: !cfg.workGroup, age, stale: age >= cfg.stale, short: true }; };
+    // DOING：眼下在做的，横贯全宽放在两栏上面；一条都没有时整栏不出现。条数多时分两列排
+    const doing = st.open.filter((b) => b.status === 'DOING');
+    if (doing.length) {
+      const list = doing.filter(pass).sort(sorter), band = el('section', 'doing-band'), h2 = el('h2');
+      h2.appendChild(el('span', 'col-title', `DOING (${list.length === doing.length ? list.length : list.length + ' of ' + doing.length})`));
+      if (doing.length > 5) h2.appendChild(el('span', 'doing-note', 'that is a lot to do at once'));
+      band.appendChild(h2);
+      const box = el('div', 'doing-list' + (list.length >= 4 ? ' two' : ''));
+      if (!list.length) box.appendChild(empty('Nothing matches the filter.'));
+      else if (cfg.workGroup) for (const k of drawGroups(box, list, st, ix, opt, 'doing:')) keys.add(k);
+      else for (const b of list) box.appendChild(recLine(b, ix, opt(b)));
+      band.appendChild(box); root.appendChild(band);
+    }
     for (const s of ['TODO', 'WAIT']) {
-      const all = st.open.filter((b) => b.status === s), list = all.filter(pass).sort(byStart(newest('workOrder', false))), key = s[0], name = s === 'TODO' ? 'TODO' : 'WAIT';
+      const all = st.open.filter((b) => b.status === s), list = all.filter(pass).sort(sorter), key = s[0], name = s === 'TODO' ? 'TODO' : 'WAIT';
       const count = list.length === all.length ? `${list.length}` : `${list.length} of ${all.length}`;
       if (only && only !== s) {
         const rail = el('button', 'rail'); rail.append(el('span', 'rail-name', name), el('span', 'rail-n', String(list.length)));
@@ -455,7 +470,6 @@ function drawViewBody() {
         cols.appendChild(rail); continue;
       }
       const col = el('section', 'col');
-      const opt = (b) => { const age = Math.max(0, daysBetween(b.statusDate || b.date, t)); return { path: !cfg.workGroup, age, stale: age >= cfg.stale, short: true }; };
       const hb = el('button', 'col-head', `${s} (${count})`), h2 = el('h2'); h2.appendChild(hb);
       tip(hb, only ? 'Back to two columns' : `Show ${name} full width`, key); hb.onclick = () => workOnly(s);
       col.appendChild(h2);
@@ -512,12 +526,12 @@ function markCur() {   // 重画之后把焦点标回去
 }
 // 按"在哪儿用"分组，每组只写本组的事，不再在说明里加括号注明页面；两栏按高度自动平衡
 const KEYS = [
-  ['Move around', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J/K', 'Next · previous heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the screen'], ['Enter', 'Edit · fold heading'], ['Esc', 'Leave editing · unselect']]],
+  ['Move around', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J/K', 'Next · previous heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the screen'], ['Enter', 'Edit · fold heading'], ['N', 'Doing now (DOING) · back to TODO'], ['Esc', 'Leave editing · unselect']]],
   ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
   ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+J/K', 'Move record (or drag its dot)']]],
   ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
   ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['Shift+Z', 'Collapse · expand all side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
-  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[', 'Project menu'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
+  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DOING → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[', 'Project menu'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
 function toggleHelp() {
   const d = $('#help');
@@ -632,6 +646,16 @@ function navKey(e) {
   } else if (L === 'R' && !e.ctrlKey && !e.shiftKey) {   // 打开引用了这条记录的记录列表
     const b = cur.querySelector(':scope > .bl');
     if (b) { e.preventDefault(); e.stopImmediatePropagation(); b.click(); }   // 同一次按键不再交给引用列表的处理，否则刚打开就被关上
+  } else if (L === 'N' && !e.ctrlKey && !e.shiftKey) {   // N：选中的记录挑出来做（→ DOING），再按放回收集箱（→ TODO）
+    const b = view === 'journal' ? (find(S, cur.parentNode.dataset.key) || {}).b : cur._b;
+    if (!b || b.type !== 'ord') return;
+    e.preventDefault();
+    const why = lockReason(b); if (why) return void toast(why);
+    toggleDoing(S, b.key, today()); touch(true, b.page);
+    if (view === 'journal') { navCur = b.key; render(); return; }
+    drawNav(); drawView();   // 在 Working 页上它会挪到 DOING 栏或 TODO 栏：重画后焦点跟着它走
+    const items = navItems(), i = items.findIndex((n) => n._b === b);
+    navIdx = i >= 0 ? i : null; if (i >= 0) setCur(items[i]);
   } else if (L === 'O' && e.shiftKey) {   // Shift+O：在右边打开
     e.preventDefault();
     if (view === 'journal') { const b = find(S, cur.parentNode.dataset.key); if (b && b.b.type === 'head' && b.b.proj) openCard('pj', b.b.proj); else if (b && (b.b.type === 'proj' || b.b.type === 'branch') && b.b.id) openCard('pj', b.b.id); else if (b && b.b.own && b.b.own !== 'INBOX') openCard('pj', b.b.own); }

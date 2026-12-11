@@ -203,9 +203,9 @@
   color-scheme: dark;
 }
 /* 颜色风格：只管着色的文字和标签（人名、类型、状态、项目引用、胶囊），不动背景和界面本身 */
-:root{--person:var(--accent);--kind:var(--kind0);--todo:var(--todo0);--todo-bg:var(--todo-bg0);--wait:var(--wait0);--wait-bg:var(--wait-bg0);--ok:var(--ok0);--ok-bg:var(--ok-bg0);--done-fg:var(--done);--done-chip:var(--done-bg);--tagw:400}
-:root[data-color=soft]{--person:color-mix(in srgb,var(--accent) 45%,var(--muted));--kind:color-mix(in srgb,var(--kind0) 45%,var(--muted));--todo:color-mix(in srgb,var(--todo0) 50%,var(--muted));--todo-bg:color-mix(in srgb,var(--todo-bg0) 45%,var(--soft));--wait:color-mix(in srgb,var(--wait0) 50%,var(--muted));--wait-bg:color-mix(in srgb,var(--wait-bg0) 45%,var(--soft));--ok:color-mix(in srgb,var(--ok0) 50%,var(--muted));--ok-bg:color-mix(in srgb,var(--ok-bg0) 45%,var(--soft))}
-:root[data-color=mono]{--person:var(--ink);--kind:var(--muted);--todo:var(--on);--todo-bg:var(--ink2);--wait:var(--ink);--wait-bg:var(--line2);--ok:var(--muted);--ok-bg:var(--line);--done-fg:var(--faint);--done-chip:var(--soft);--tagw:600}
+:root{--person:var(--accent);--kind:var(--kind0);--todo:var(--todo0);--todo-bg:var(--todo-bg0);--doing:var(--on);--doing-bg:var(--todo0);--wait:var(--wait0);--wait-bg:var(--wait-bg0);--ok:var(--ok0);--ok-bg:var(--ok-bg0);--done-fg:var(--done);--done-chip:var(--done-bg);--tagw:400}
+:root[data-color=soft]{--doing-bg:color-mix(in srgb,var(--todo0) 60%,var(--muted));--person:color-mix(in srgb,var(--accent) 45%,var(--muted));--kind:color-mix(in srgb,var(--kind0) 45%,var(--muted));--todo:color-mix(in srgb,var(--todo0) 50%,var(--muted));--todo-bg:color-mix(in srgb,var(--todo-bg0) 45%,var(--soft));--wait:color-mix(in srgb,var(--wait0) 50%,var(--muted));--wait-bg:color-mix(in srgb,var(--wait-bg0) 45%,var(--soft));--ok:color-mix(in srgb,var(--ok0) 50%,var(--muted));--ok-bg:color-mix(in srgb,var(--ok-bg0) 45%,var(--soft))}
+:root[data-color=mono]{--doing:var(--bg);--doing-bg:var(--ink);--person:var(--ink);--kind:var(--muted);--todo:var(--on);--todo-bg:var(--ink2);--wait:var(--ink);--wait-bg:var(--line2);--ok:var(--muted);--ok-bg:var(--line);--done-fg:var(--faint);--done-chip:var(--soft);--tagw:600}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
@@ -306,6 +306,8 @@ del{color:var(--muted);text-decoration-color:var(--faint)}
 .bl:hover{background:var(--line);color:var(--ink)}
 .status{font-size:12px;font-weight:600;border:0;border-radius:6px;padding:2px 8px;margin-top:2px;white-space:nowrap}
 .status.TODO{background:var(--todo-bg);color:var(--todo)}.status.WAIT{background:var(--wait-bg);color:var(--wait)}.status.DONE{background:var(--done-chip);color:var(--done-fg)}
+.status.DOING{background:var(--doing-bg);color:var(--doing);font-weight:600}
+:root[data-color=mono] .status.DOING{box-shadow:0 0 0 1.5px var(--bg),0 0 0 2.5px var(--ink)}   /* 单色时 TODO 也是实心深底：加一圈描边区分 */   /* 眼下在做：实心底，比 TODO 的浅底更醒目；颜色取自各色板的 TODO 深色，新增色板不用另配 */
 .status-edit{font-family:var(--mono);font-size:12px;width:158px;border:1px solid var(--accent);border-radius:6px;padding:1px 6px;margin-top:2px;outline:0;background:var(--panel)}
 .muted{color:var(--muted);font-size:13px}
 .tag{font-size:11px;border-radius:9px;padding:1px 8px;margin-top:4px;white-space:nowrap}
@@ -377,6 +379,11 @@ del{color:var(--muted);text-decoration-color:var(--faint)}
 .rec.stale .status{outline:1.5px solid currentColor}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
 .col{min-width:0}
+.doing-band{margin-bottom:26px;padding-bottom:6px;border-bottom:1px solid var(--line)}   /* DOING 栏：横贯全宽放在 TODO / WAIT 上面 */
+.doing-band h2{margin-top:0!important}
+.doing-note{margin-left:10px;font-size:12px;font-weight:400;color:var(--faint)}
+.doing-list.two{columns:2;column-gap:28px}
+.doing-list.two>*{break-inside:avoid}.doing-list.two>.grp-head{break-after:avoid}.doing-list>.grp-head:first-child{margin-top:0}
 .col h2{margin-top:0!important}
 .cols.only-todo{grid-template-columns:minmax(0,1fr) 30px}
 .cols.only-wait{grid-template-columns:30px minmax(0,1fr)}
@@ -513,7 +520,7 @@ del{color:var(--muted);text-decoration-color:var(--faint)}
 #toast.act{pointer-events:auto;display:flex;align-items:center;gap:14px;padding-right:8px}
 #toast button{all:unset;cursor:pointer;font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:2px 8px;border-radius:5px}
 #toast button:hover{background:rgba(127,127,127,.25)}
-@media (max-width:900px){main{flex-direction:column}#side{flex:none;max-width:none;border-left:0;border-top:1px solid var(--line)}.cols,.cols.only-todo,.cols.only-wait{grid-template-columns:1fr}.rail{flex-direction:row;justify-content:center;min-height:0;padding:6px 0}.rail .rail-name{writing-mode:horizontal-tb}}
+@media (max-width:900px){main{flex-direction:column}#side{flex:none;max-width:none;border-left:0;border-top:1px solid var(--line)}.cols,.cols.only-todo,.cols.only-wait{grid-template-columns:1fr}.rail{flex-direction:row;justify-content:center;min-height:0;padding:6px 0}.rail .rail-name{writing-mode:horizontal-tb}.doing-list.two{columns:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* ---- 右侧卡片栏 ---- */

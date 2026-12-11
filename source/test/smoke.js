@@ -84,7 +84,7 @@
     type(ta, ta.value + ' (edited in list)'); key(ta, 'Enter', { ctrlKey: true }); key(ta, 'Enter'); if (document.activeElement === ta) ta.blur();
     await sleep(100); await saving;
     log.push('inline saved: writes=' + __writes.join(',') + ' file ok=' + /\[TODO:\d{4}-\d\d-\d\d\] #meeting.*\(edited in list\)/.test(__store.get('2026-11-13.md').text) + ' row=' + qa('#view .rec')[0].textContent);
-    qa('#view .rec')[0].click(); ta = act(); key(ta, 'Enter', { ctrlKey: true }); key(ta, 'Enter', { ctrlKey: true }); key(ta, 'Enter', { ctrlKey: true }); ta.blur(); await sleep(50); await saving;
+    qa('#view .rec')[0].click(); ta = act(); for (let i = 0; i < 4; i++) key(ta, 'Enter', { ctrlKey: true }); ta.blur();   // TODO → WAIT → DOING → DONE → 无：转一圈回到原样 await sleep(50); await saving;
     qa('#view .rec .goto')[0].click(); await sleep(50);
     log.push('jump back to journal: view hidden=' + q('#view').hidden + ' title=' + q('#title').textContent.slice(0, 10) + ' editing=' + qa('.row.editing').length);
     if (act().blur) act().blur();
@@ -427,6 +427,26 @@
       for (let i = 0; i < seq.length; i++) { kb('l'); out.push(nm()); }
       const endToast = q('#toast').textContent; kb('h'); out.push('h:' + nm()); kb('ArrowLeft'); out.push('←:' + nm());
       log.push('project pages H/L: seq=' + seq.map((x) => stats(S, today()).N[x].name).join(' > ') + ' | walk ' + out.join(' > ') + ' | at end toast="' + endToast + '"');
+    }
+    // ---- DOING：Working 页上方横贯全宽的一栏；N 键挑出来做 / 放回收集箱 ----
+    { const kb = (k, o = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }, o)));
+      const w0 = cfg.workOnly; cfg.workOnly = null; for (const b of stats(S, today()).open.filter((x) => x.status === 'DOING')) b.status = 'TODO';
+      show('working'); await sleep(30); const band0 = !!q('.doing-band');
+      kb('j'); const first = q('#view .rec.cur'), b = first && first._b, t0 = b && b.text.slice(0, 20), d0 = b && b.statusDate;
+      kb('n'); await sleep(30); const band1 = q('.doing-band'), inBand = band1 ? band1.querySelectorAll('.rec').length : 0, sel = q('#view .rec.cur'), followed = !!(sel && sel._b === b && sel.closest('.doing-band'));
+      const head = band1 && band1.querySelector('h2').textContent, chip = sel && sel.querySelector('.status').textContent.split(' ')[0];
+      kb('n'); await sleep(30); const back = b.status, band2 = !!q('.doing-band');
+      toggleDoing(S, b.key, today()); workOnly('WAIT'); await sleep(30); const keptInOnly = !!q('.doing-band'); workOnly('WAIT'); b.status = 'TODO'; b.statusDate = d0; bump(S); touch(true, b.page); await sleep(20);
+      log.push('doing band: before=' + band0 + ' | N on "' + t0 + '" -> ' + head + ' rows=' + inBand + ' chip=' + chip + ' selection follows=' + followed + ' | N again -> ' + back + ' band=' + band2 + ' | stays in W-only=' + keptInOnly);
+      await go('2031-07-08'); q('#add').click(); let ta = act(); ta.value = 'pick me'; ta.dispatchEvent(new Event('input')); ta.blur(); await sleep(40);
+      const blk = S.pages['2031-07-08'].find((x) => x.text === 'pick me'); navCur = blk.key; markCur(); kb('n'); await sleep(30);
+      const jchip = q(`#editor .block[data-key="${blk.key}"] .status`);
+      navCur = null; const ex = (r) => (exportJournal(r).text || '').split('\n').find((l) => l.includes('pick me'));
+      log.push('doing export: text=' + ex(false).trim() + ' | roam=' + ex(true).trim());
+      const seq = []; origin = null; for (let i = 0; i < 5; i++) { cycle(blk); seq.push(blk.status || '-'); }
+      log.push('doing journal: N -> ' + blk.status + '/' + (jchip && jchip.textContent.split(' ')[0]) + ' | Cmd+Enter cycle from DOING: ' + seq.join(' > ') + ' | help: ' + (KEYS.flatMap((g) => g[1]).find((k) => k[0] === 'N') || [])[1]);
+      deleteBlock(S, blk.key); touch(true, '2031-07-08'); await sleep(50); await saving;   // 收拾干净，后面的测试照旧
+      cfg.workOnly = w0; saveCfg();
     }
     // ---- 少量 Markdown：链接、粗体、删除线、斜体 ----
     { await go('2031-07-08'); q('#add').click(); let ta = act(); ta.value = 'md **bold** ~~old~~ __it__ see https://example.com/docs/a_b?x=#frag. and [the spec](https://x.com/s) @Mandy `**raw**`'; ta.dispatchEvent(new Event('input')); ta.blur(); await sleep(60);

@@ -266,3 +266,22 @@ console.log('ALL OK');
   assert.deepStrictEqual([...st.tags].sort(), ['#real', '@Ann']); assert.strictEqual(st.days.size, 0);
   console.log('markdown subset OK');
 }
+
+// ---- DOING：TODO → WAIT → DOING → DONE；N 键切换；算作未完成 ----
+{
+  const C = require('../src/core.js'), S = C.newState(), T = '2026-12-11';
+  C.loadPage(S, T, `<!-- worklog-schema: 0.3 -->\n- ${T} [[PJ/Alpha]] Project created. ((pjAlpha001))\n  - ${T} [DOING:2026-12-10] write the plan ((rec0000001)) ^pj((pjAlpha001)) ^pr((pjAlpha001))\n  - ${T} plain ((rec0000002)) ^pj((pjAlpha001)) ^pr((pjAlpha001))\n`, T);
+  C.settle(S, T);
+  const b = C.index(S).byId.rec0000001, p = C.index(S).byId.rec0000002;
+  assert.strictEqual(b.status, 'DOING'); assert.strictEqual(b.statusDate, '2026-12-10');
+  assert(C.serializePage(S, T).includes('[DOING:2026-12-10] write the plan'));
+  let st = C.stats(S, T), A = st.N.pjAlpha001;
+  assert.deepStrictEqual([A.doing, A.subDoing, A.status, st.open.length, C.isOpen(b)], [1, 1, 'ongoing', 1, true]);
+  const r = C.setLife(S, 'pjAlpha001', T); assert(!r.ok && /DOING/.test(r.msg));   // 有 DOING 时不能归档
+  const seq = []; for (let i = 0; i < 5; i++) { C.cycleStatus(S, p.key, T); seq.push(p.status); }
+  assert.deepStrictEqual(seq, ['TODO', 'WAIT', 'DOING', 'DONE', null]);
+  C.toggleDoing(S, p.key, T); assert.strictEqual(p.status, 'DOING');   // 普通记录也能直接挑出来做
+  C.toggleDoing(S, p.key, T); assert.strictEqual(p.status, 'TODO');    // 再按放回收集箱
+  b.status = 'WAIT'; C.toggleDoing(S, b.key, T); assert.deepStrictEqual([b.status, b.statusDate], ['DOING', T]);
+  console.log('DOING OK');
+}

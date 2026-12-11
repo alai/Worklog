@@ -9,7 +9,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.43';
+const APP_VERSION = '0.44';
 // 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
 // 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
 const THEMES = { light: 'Light', dark: 'Dark' };
@@ -187,7 +187,7 @@ function exportJournal(roam) {
         const src = b.text.split('\n'), lines = src.map((l) => exportLine(l, roam, ix));
         first = lines0 = lines[0]; rest = lines.slice(1);
         if (!roam) hlines = src.map((l) => exportLine(l, false, ix, true));
-        if (b.status) first = (roam ? (b.status === 'DONE' ? '{{[[DONE]]}} ' : b.status === 'WAIT' ? '{{[[TODO]]}} #WAIT ' : '{{[[TODO]]}} ') : `[${b.status}${b.status === 'WAIT' && b.statusDate ? ' since ' + b.statusDate.slice(5) : ''}] `) + first;
+        if (b.status) first = (roam ? (b.status === 'DONE' ? '{{[[DONE]]}} ' : b.status === 'WAIT' ? '{{[[TODO]]}} #WAIT ' : b.status === 'DOING' ? '{{[[TODO]]}} #DOING ' : '{{[[TODO]]}} ') : `[${b.status}${b.status === 'WAIT' && b.statusDate ? ' since ' + b.statusDate.slice(5) : ''}] `) + first;
       }
       const pad = roam ? '    '.repeat(depth) : '  '.repeat(depth);
       txt.push(roam ? `${pad}- ${first}` : `${pad}${strong ? '■' : '•'} ${first}`);
@@ -451,10 +451,10 @@ function editStatus(b, chip) {
   const finish = (apply) => {
     if (done) return; done = true;
     if (apply) {
-      const v = inp.value.trim(), m = v.match(/^\[(TODO|WAIT|DONE)(?::(\d{4}-\d{2}-\d{2}))?\]$/);
+      const v = inp.value.trim(), m = v.match(/^\[(TODO|WAIT|DOING|DONE)(?::(\d{4}-\d{2}-\d{2}))?\]$/);
       if (v === '') { b.status = null; b.statusDate = null; }
       else if (m && (!m[2] || validDate(m[2]))) { b.status = m[1]; b.statusDate = m[2] || today(); }
-      else toast('Use the form [TODO:2026-11-13] with TODO, WAIT or DONE. Nothing was changed');
+      else toast('Use the form [TODO:2026-11-13] with TODO, WAIT, DOING or DONE. Nothing was changed');
       origin = null; bump(S); touch(true);
     }
     render();
