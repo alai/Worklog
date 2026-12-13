@@ -16,7 +16,13 @@ If Chrome or Edge prompts for folder access again when you open Worklog, click *
 
 [Download the latest worklog.min.html](https://github.com/alai/Worklog/releases/latest/download/worklog.min.html). Close Worklog, replace your existing `worklog.min.html`, and reopen it in Chrome or Edge. If you use the unminified version, [worklog.html remains available](https://github.com/alai/Worklog/releases/latest/download/worklog.html); replace the matching filename. Both versions use the same data format. Open only one version for a workspace at a time.
 
-Release packages contain no `data/` or `backups/` folder, so copying a whole new package over your workspace cannot overwrite your records either. Keeping your records in a separate folder, for example `~/Documents/Worklog-data`, makes this even safer: in the app choose that folder with **Settings → Change folder**.
+**Replace only the HTML file.** Replacing your entire workspace folder can delete your journal, backups and themes. To keep records in a separate folder, choose it under **Settings → Change folder**.
+
+## Optional themes
+
+Worklog starts with **Original**. [Download a single theme or the full collection](https://github.com/alai/Worklog-Themes). Extract the ZIP if needed and save the `.worklog-theme` files in a `themes/` folder inside your workspace.
+
+In **Settings → Appearance → Theme**, click the folder icon and select **Refresh**. Use **Choose folder…** to read themes from another folder. Select a theme to apply it. Themes work offline and are separate from journal backups. To remove a theme, delete its file and refresh. Worklog falls back to Original if the selected theme is missing.
 
 ## Try the demo data first
 
@@ -34,11 +40,11 @@ In the app, go to **Settings → Change folder** and select the `demo` folder. S
 - Deleted something by mistake? `Cmd+Z` (`Ctrl+Z` on Windows) undoes it, `Cmd+Shift+Z` redoes. Deleting also shows an Undo button for a few seconds.
 - Dates in your text, such as `2026-12-13`, link to that day; the day's page lists the records that mention it at the bottom.
 - Shift+click a date, project, name or tag to open it as a card on the right, so you can keep writing while you look at it.
-- Ctrl/Cmd+Enter cycles a record through none → TODO → WAIT → DONE.
+- Ctrl/Cmd+Enter cycles through none → TODO → WAIT → DOING → DONE. Outside the editor, press `N` on a selected record to mark it DOING. Press `N` again to return it to TODO.
 - Tag people with `@name` and categories with `#kind`. Write `@{Li Wei}` when a name contains a space. Typing `@` or `#` suggests names and tags you have already used. Click a tag to list every record that carries it.
 - Press `?` for the full list of keyboard shortcuts.
 
-Pages in the sidebar: Journal (write day by day), Projects (the lifeline of each project), Working (open TODO and WAIT items), Inbox (records not filed under a project), Archive (archived projects), Maintenance (format issues and deleted records), Settings.
+Pages in the sidebar: Journal (write day by day), Projects (the lifeline of each project), Working (open DOING, TODO and WAIT items), Inbox (records not filed under a project), Archive (archived projects), Maintenance (format issues and deleted records), Settings.
 
 ## About your data
 
@@ -59,6 +65,7 @@ Pages in the sidebar: Journal (write day by day), Projects (the lifeline of each
 | `build-manifest.json` | Build tool versions, artifact sizes and SHA-256 hashes |
 | `data/` | Your records. Created by the app on first use, not part of the package |
 | `backups/` | Daily backups. Created by the app, not part of the package |
+| `themes/` | Optional theme files you install separately |
 | `demo/data/` | Sample data, safe to delete |
 | `source/` | Full source, fixed build dependencies and regression tests; see `source/README.md` |
 | `LICENSE` | Licence |

@@ -36,11 +36,20 @@ const copyTree = (rel) => {
   const from = path.join(here, rel);
   for (const e of fs.readdirSync(from, { withFileTypes: true })) {
     if (e.name.startsWith('.')) continue;
+    if (e.isSymbolicLink()) fail('unexpected symlink: ' + path.join(rel,e.name));
     if (e.isDirectory()) copyTree(path.join(rel, e.name));
-    else put(path.join('source', rel, e.name), fs.readFileSync(path.join(from, e.name)));
+    else {
+      if (!e.isFile() || !/\.(?:html|css|js|md|txt|sh)$|^(?:LICENSE|gitignore)$/.test(e.name))
+        fail('unexpected release file: ' + path.join(rel,e.name));
+      put(path.join('source', rel, e.name), fs.readFileSync(path.join(from, e.name)));
+    }
   }
 };
-for (const f of ['build.js', 'minify.js', 'package.js', 'package.json', 'package-lock.json', 'README.md']) put(path.join('source', f), fs.readFileSync(path.join(here, f)));
+for (const f of ['build.js', 'minify.js', 'package.js', 'package-lock.json', 'README.md']) put(path.join('source', f), fs.readFileSync(path.join(here, f)));
+// The local integration demo lives outside the main release.
+const manifest = JSON.parse(fs.readFileSync(path.join(here,'package.json'),'utf8'));
+delete manifest.scripts.addons;
+put('source/package.json', JSON.stringify(manifest,null,2)+'\n');
 for (const d of ['src', 'test', 'release']) copyTree(d);
 
 // 3. 检查：顶层绝不能有 data/ 或 backups/

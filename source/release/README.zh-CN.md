@@ -14,7 +14,13 @@
 
 [下载最新版 worklog.min.html](https://github.com/alai/Worklog/releases/latest/download/worklog.min.html)，关闭 Worklog，替换现有的 `worklog.min.html`，然后用 Chrome 或 Edge 重新打开。如果使用未压缩版，仍可[下载 worklog.html](https://github.com/alai/Worklog/releases/latest/download/worklog.html) 替换对应文件。两版的数据格式相同；同一工作区不要同时打开两版。
 
-发布包里不含 `data/` 和 `backups/` 文件夹，所以即使把整个新包复制进你的工作区，也不会覆盖你的记录。把记录放在单独的文件夹里（比如 `~/Documents/Worklog-data`）会更稳妥：在应用里用 **Settings → Change folder** 选中那个文件夹。
+**升级时只替换 HTML 文件。** 替换整个工作区文件夹可能会删除日志、备份和主题。想把记录单独存放，可以在 **Settings → Change folder** 中选择其他文件夹。
+
+## 可选主题
+
+Worklog 默认使用 **Original**。可以从[主题画廊](https://github.com/alai/Worklog-Themes)单独下载主题或下载合集。请先解压合集，再把 `.worklog-theme` 文件放进工作区的 `themes/` 文件夹。
+
+在 **Settings → Appearance → Theme** 点击文件夹图标，选择 **Refresh**，再点选主题。也可以用 **Choose folder…** 指定其他主题目录。主题可离线使用，日志备份不包含主题文件。删除主题文件后刷新，如果当前主题已移除，界面会回到 Original。
 
 ## 先看看演示数据
 
@@ -32,11 +38,11 @@
 - 误删了？`Cmd+Z`（Windows 上 `Ctrl+Z`）撤销，`Cmd+Shift+Z` 重做。删除后底部提示里也会有几秒钟的 Undo 按钮。
 - 正文里的日期（如 `2026-12-13`）可以点击跳到那一天；那天页面底部会列出提到它的记录。
 - Shift+点击日期、项目、人名或标签，会在右侧打开一张卡片，可以边看边写。
-- Ctrl/Cmd+Enter 在 无 → TODO → WAIT → DONE 之间切换状态。
+- Ctrl/Cmd+Enter 按无状态 → TODO → WAIT → DOING → DONE 的顺序切换。退出编辑后，选中记录按 `N` 标记为 DOING，再按一次回到 TODO。
 - 用 `@名字` 标记人，`#类型` 标记类别；名字里有空格时写成 `@{Li Wei}`。输入 `@` 或 `#` 时会提示已经用过的名字和标签。点击标签可以列出全部相关记录。
 - 按 `?` 查看全部键盘快捷键。
 
-侧栏各页：Journal（按天书写）、Projects（项目生命线）、Working（未完成的 TODO 和 WAIT）、Inbox（未归入项目的记录）、Archive（已归档项目）、Maintenance（格式问题和已删除记录）、Settings。
+侧栏各页：Journal（按天书写）、Projects（项目生命线）、Working（未完成的 DOING、TODO 和 WAIT）、Inbox（未归入项目的记录）、Archive（已归档项目）、Maintenance（格式问题和已删除记录）、Settings。
 
 ## 关于你的数据
 
@@ -57,6 +63,7 @@
 | `build-manifest.json` | 构建工具版本、文件字节数与 SHA-256 |
 | `data/` | 你的记录。应用第一次使用时自动创建，不在发布包里 |
 | `backups/` | 每日备份。由应用创建，不在发布包里 |
+| `themes/` | 自行安装的可选主题 |
 | `demo/data/` | 演示数据，可以删除 |
 | `source/` | 完整源码、固定版本的构建依赖和回归测试；详见 `source/README.md` |
 | `LICENSE` | 许可证 |

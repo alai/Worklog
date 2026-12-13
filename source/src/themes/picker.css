@@ -1,0 +1,31 @@
+html.theme-wait{visibility:hidden}   /* 启动时等主题缓存，最多 400 ms */
+.design-note{color:var(--muted);font-size:13px}
+#view .set-row .seg{max-width:100%;overflow-x:auto}
+#view .set-row .seg button{flex:none}
+
+.design-row{align-items:flex-start;max-width:900px;border-bottom-color:transparent;background:linear-gradient(var(--line),var(--line)) left bottom/min(640px,100%) 1px no-repeat}   /* 主题多了一行放不下：这一行放宽，窄时改用下拉框 */
+#view .design-row>.set-label{line-height:32px}
+.design-field{flex:1 1 220px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:32px}
+.design-picker button{white-space:nowrap}
+.design-picker button:focus-visible{outline-offset:-3px}
+.design-compact{display:none;font:inherit;font-size:13px;height:32px;max-width:calc(100% - 40px);min-width:0;padding:0 10px;border:1px solid var(--line);color:var(--ink);background:var(--panel);border-radius:7px}
+/* Keep the theme selector on one line when the 380px side panel is open. */
+@media(max-width:1560px){
+ #app.cards-open .design-picker.seg{display:none}
+ #app.cards-open .design-compact{display:block}
+}
+@media(max-width:1180px){
+ .design-picker.seg{display:none}
+ .design-compact{display:block}
+}
+
+#addon-toggle{width:auto;min-width:32px;min-height:32px;align-items:center;justify-content:center;color:var(--muted);font:inherit;font-size:13px;border-radius:6px}
+#addon-toggle:hover,#addon-toggle[aria-expanded=true]{background:var(--soft);color:var(--ink);border-color:var(--line)}
+#addon-caption:not(:empty){margin-inline:6px}
+#addon-panel{flex:0 0 100%;min-width:0;padding:2px 0 5px}
+.pack-info,.pack-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pack-info{margin-bottom:8px;overflow-wrap:anywhere}
+#addon-source{color:var(--ink)}
+#addon-status::before{content:"· ";margin-right:3px}
+.pack-actions .btn{white-space:nowrap;padding-inline:9px}
+.pack-actions .btn:active{transform:translateY(1px);opacity:.75}

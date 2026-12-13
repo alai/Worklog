@@ -9,19 +9,31 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.44';
-// 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
-// 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
+const APP_VERSION = '0.45';
+// cfg.theme keeps the existing light/dark/system setting. Design is independent.
+const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
+const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
+const canChoosePalette = design => design === 'original' || themePacks.metadata(design)?.palette === true;
 const THEMES = { light: 'Light', dark: 'Dark' };
 const PALETTES = { default: 'Default', solarized: 'Solarized', gruvbox: 'Gruvbox', catppuccin: 'Catppuccin' };   // 色板：和亮暗独立，style.css 里每个色板各有亮、暗两段
-const cfg = { chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
+const cfg = { design: 'original', chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('worklog-cfg') || '{}')); } catch (e) { /* 忽略 */ }
 function saveCfg() { try { localStorage.setItem('worklog-cfg', JSON.stringify(cfg)); } catch (e) { /* 忽略 */ } applyTheme(); }
 const darkMq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
-function applyTheme() { const r = document.documentElement; if (PALETTES[cfg.palette] && cfg.palette !== 'default') r.dataset.palette = cfg.palette; else delete r.dataset.palette; r.dataset.color = cfg.color; document.documentElement.dataset.theme = THEMES[cfg.theme] ? cfg.theme : (darkMq && darkMq.matches ? 'dark' : 'light');
-  const m = document.querySelector('meta[name=theme-color]'), bg = getComputedStyle(r).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg; }   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
+function applyTheme() {
+  const r = document.documentElement;
+  const active = currentDesign();
+  r.dataset.design = active;
+  if (canChoosePalette(active) && PALETTES[cfg.palette] && cfg.palette !== 'default') r.dataset.palette = cfg.palette;
+  else delete r.dataset.palette;
+  r.dataset.color = cfg.color;
+  r.dataset.theme = THEMES[cfg.theme] ? cfg.theme : (darkMq && darkMq.matches ? 'dark' : 'light');
+  const m = document.querySelector('meta[name=theme-color]'), bg = getComputedStyle(r).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg;   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
+  themePacks.sync();   // 正在用的主题包存进缓存，下次启动先套上
+}
 if (darkMq) darkMq.addEventListener('change', applyTheme);
 applyTheme();
+themePacks.boot();
 const dirty = new Set(), force = new Set();
 let navCur = null, navIdx = null;   // 键盘导航的焦点：Journal 记块的 key，列表页记第几条
 let saveTimer = null, saving = Promise.resolve(), loadInfo = '';
@@ -764,6 +776,7 @@ async function start() {
   lockedOut = !await acquireWorkspaceLock(); readOnly = lockedOut;
   const t0 = performance.now();
   const pairs = await FS.loadAll(), t1 = performance.now(), back = [];
+  themePacks.open(FS.dir);
   $('#gate').hidden = true; $('#app').hidden = false;
   // 文件数比上次骤减（比如 data 被空文件夹覆盖了）：先停下来、不写任何东西，让用户决定
   const prev = lockedOut ? null : BK.check(pairs.length);

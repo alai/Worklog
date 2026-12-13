@@ -1,6 +1,8 @@
 .DS_Store
 /data/
 /backups/
+/themes/
+*.worklog-theme
 /source/dist/
 /source/node_modules/
 /release/

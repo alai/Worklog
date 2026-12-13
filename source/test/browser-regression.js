@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, '..'), out = path.join(root, 'dist/checks')
 fs.mkdirSync(out, { recursive: true });
 const mock = fs.readFileSync(path.join(root, 'test/mock.js'), 'utf8');
 const smoke = fs.readFileSync(path.join(root, 'test/smoke.js'), 'utf8');
+const { isDeepStrictEqual } = require('node:util');
 const variants = ['original', 'standard'];
 const results = [];
 function normalize(text) {
@@ -95,20 +96,83 @@ function normalize(text) {
         return {checks,serialized,after};
       }).toString());
       assert.equal(requests.length, 0, 'Unexpected external requests');
+      // Test the live picker and ensure it never rewrites the journal or discards the chosen palette.
+      // The source distribution can also run without the optional theme files.
+      const themeDir = process.env.WORKLOG_TEST_THEMES;
+      const packs = themeDir ? fs.readdirSync(themeDir).filter(name => name.endsWith('.worklog-theme'))
+        .map(name => [name,{text:fs.readFileSync(path.join(themeDir,name),'utf8')}]) : [];
+      await page.evaluate(async files => {
+        const saved = {design: cfg.design, palette: cfg.palette, theme: cfg.theme, color: cfg.color};
+        const before = serializePage(S, cur);
+        show('settings');
+        await themePacks.refresh();
+        if (currentDesign() !== 'original' || document.querySelector('.design-picker') || !document.querySelector('#addon-toggle'))
+          throw new Error('Unexpected theme controls with no add-ons');
+        if (!files.length) return;
+        window.__subs.set('themes', new Map(files));
+        await themePacks.refresh();
+        if (Object.keys(DESIGNS).length !== files.length + 1) throw new Error('Missing signed themes');
+        cfg.palette = 'solarized';
+        for (const id of Object.keys(DESIGNS)) {
+          document.querySelector('[data-choice="' + id + '"]').click();
+          const root = document.documentElement;
+          const palette = canChoosePalette(id) ? 'solarized' : undefined;
+          if (root.dataset.design !== id || root.dataset.palette !== palette || cfg.palette !== 'solarized')
+            throw new Error('Theme selection or palette restoration failed: ' + id);
+          const group = document.querySelector('.design-picker.seg');
+          const chosen = group.querySelector('[aria-pressed=true]');
+          if (chosen.dataset.choice !== id || document.querySelector('.design-compact').value !== id)
+            throw new Error('Theme controls out of sync: ' + id);
+          if (group.offsetWidth && group.scrollWidth > group.clientWidth + 1)
+            throw new Error('Theme controls clipped: ' + id);
+        }
+        if (serializePage(S, cur) !== before) throw new Error('Theme switch altered Markdown');
+        Object.assign(cfg, saved); saveCfg();
+      }, packs);
       // CSS/DOM snapshots across themes and views, compared below against the original.
       const snapshots = await page.evaluate(code => new Function('return (' + code + ')();')(), (async () => {
         const all=[];
-        for (const theme of ["light","dark"]) for (const palette of Object.keys(PALETTES)) {
+        for (const design of Object.keys(DESIGNS)) for (const theme of ["light","dark"])
+        for (const palette of (canChoosePalette(design) ? Object.keys(PALETTES) : ['default'])) {
+          cfg.design = design;
           cfg.theme=theme; cfg.palette=palette; applyTheme();
           for(const v of ["journal","settings","working","projects"]) {
-            show(v); await document.fonts.ready;
-            // content-visibility:auto initially uses intrinsic placeholder heights.
-            // Force child layout, then wait for two paints before comparing geometry.
-            for(const e of document.querySelectorAll('#view *')) e.getBoundingClientRect();
-            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-            await new Promise(r=>setTimeout(r,100));
-            const els=[...document.querySelectorAll("body,#nav,#journal,#view,#editor .row,.btn,.status")];
-            all.push({theme,palette,v,els:els.map(e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return [e.tagName,e.id,e.className,[...c].map(p=>[p,c.getPropertyValue(p)]).filter(([p])=>!p.startsWith("--")),[r.x,r.y,r.width,r.height]];})});
+            await show(v);
+            // A .rec using content-visibility:auto can temporarily occupy only its
+            // intrinsic height. A fixed delay can still catch that placeholder.
+            const selector = 'body,#nav,#journal,#view,#editor .row,.btn,.status';
+            const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+            const rect = e => {
+              const {x,y,width,height} = e.getBoundingClientRect();
+              return [x,y,width,height];
+            };
+            const label = [design,theme,palette,v].join('/');
+            const deadline = performance.now() + 5000;
+            let last = '', stable = 0, els;
+            while (stable < 3) {
+              await frame();
+              if (performance.now() > deadline) throw Error('Layout did not settle: ' + label);
+              if (v === 'settings' && document.querySelector('#addon-refresh[aria-busy=true]')) continue;
+              const rows = v === 'journal' ? [] : [...document.querySelectorAll('#view .rec')];
+              // Flush descendant layout before checking fonts and measuring parent rows.
+              for (const e of document.querySelectorAll('#view *')) e.getBoundingClientRect();
+              await document.fonts.ready;
+              const skipped = rows.some(row => {
+                const r = row.getBoundingClientRect();
+                return r.height && r.top < innerHeight && r.bottom > 0 &&
+                  row.firstElementChild?.checkVisibility?.({contentVisibilityAuto:true}) === false;
+              });
+              if (skipped) { stable = 0; continue; }
+              els = [...document.querySelectorAll(selector)];
+              const geometry = JSON.stringify([...rows,...els].map(rect));
+              stable = geometry === last ? stable + 1 : 1;
+              last = geometry;
+            }
+            all.push({design,theme,palette,v,els:els.map(e => {
+              const c = getComputedStyle(e);
+              const css = [...c].filter(p => !p.startsWith('--')).map(p => [p,c.getPropertyValue(p)]);
+              return [e.tagName,e.id,e.className,css,rect(e)];
+            })});
           }
         }
         return all;
@@ -116,7 +180,9 @@ function normalize(text) {
       await page.screenshot({ path: path.join(out, `${variant}.png`) });
       fs.writeFileSync(path.join(out, `${variant}.focused.json`), JSON.stringify(focused, null, 2));
       fs.writeFileSync(path.join(out, `${variant}.styles.json`), JSON.stringify(snapshots));
-      results.push({ variant, checks: focused.checks, errors, requests, log: normalize(joined), snapshots, serialized: focused.serialized, after: focused.after });
+      assert.equal(errors.length, 0, errors.join('\n'));
+      assert.equal(requests.length, 0, 'Unexpected external requests during theme or layout checks');
+      results.push({ variant, themeCount: packs.length, layoutCount: snapshots.length, checks: focused.checks, errors, requests, log: normalize(joined), snapshots, serialized: focused.serialized, after: focused.after });
       console.log(`${variant}: legacy smoke completed, ${focused.checks.length} focused assertions, no page errors/network requests`);
       await context.close();
     }
@@ -128,7 +194,19 @@ function normalize(text) {
       const a = reference.log.split('\n'), b = row.log.split('\n');
       row.smokeDifferences = b.flatMap((s, i) => s === a[i] ? [] : [{ line: i + 1, original: a[i], actual: s }]);
       assert.equal(row.log, reference.log, row.variant + ': behavior differs from the unminified build');
-      assert.deepEqual(row.snapshots, reference.snapshots, row.variant + ': computed styles/layout differ');
+      assert.equal(row.snapshots.length,reference.snapshots.length,'Layout count differs');
+      for (const [i, expected] of reference.snapshots.entries()) {
+        const actual = row.snapshots[i];
+        const label = [expected.design,expected.theme,expected.palette,expected.v].join('/');
+        if (!isDeepStrictEqual(actual,expected)) {
+          const index = expected.els.findIndex((el,j) => !isDeepStrictEqual(actual.els[j],el));
+          const describe = el => el && {tag:el[0],id:el[1],className:el[2],rect:el[4]};
+          const diff = {label,index,original:describe(expected.els[index]),standard:describe(actual.els[index])};
+          fs.writeFileSync(path.join(out,'layout-diff.json'),JSON.stringify(diff,null,2));
+          console.error('First layout difference:', JSON.stringify(diff));
+        }
+        assert.deepEqual(actual,expected,row.variant + ': computed styles/layout differ at ' + label);
+      }
       fs.writeFileSync(path.join(out, `${row.variant}.smoke-diff.json`), JSON.stringify(row.smokeDifferences, null, 2));
       console.log(`${row.variant}: serialization and ${row.snapshots.length} theme/view computed-style snapshots match original; smoke differences=${row.smokeDifferences.length}`);
     }

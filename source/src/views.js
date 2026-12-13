@@ -24,6 +24,7 @@ function show(v, arg) {
   $('#journal').hidden = true; $('#view').hidden = false;
   drawNav(); drawView();
   $('#view').scrollTop = 0;
+  if (v === 'settings') themePacks.refresh();
 }
 
 // 点到标签去标签页，点到项目引用去项目页
@@ -385,11 +386,60 @@ function seg(label, key, options) {
   row.appendChild(g);
   return row;
 }
+function designPicker() {
+  const row = el('div', 'set-row design-row'), field = el('div', 'design-field');
+  row.append(el('span', 'set-label', 'Theme'), field);
+  const choices = Object.entries(DESIGNS);
+  if (choices.length === 1) {
+    field.appendChild(el('span', 'design-note', DESIGNS.original));
+  } else {
+    const group = el('div', 'seg design-picker'), compact = el('select', 'design-compact');
+    group.setAttribute('role', 'group');
+    for (const control of [group, compact]) control.setAttribute('aria-label', 'Theme');
+    function choose(id, control) {
+      const focus = document.activeElement === control;
+      cfg.design = id; saveCfg(); drawView();
+      if (focus) {
+        const target = $('#view [data-choice="' + id + '"]');
+        (target.offsetWidth ? target : $('#view .design-compact')).focus({preventScroll: true});
+      }
+    }
+    for (const [id, label] of choices) {
+      const b = el('button', 'design-option', label);
+      const meta = themePacks.metadata(id);
+      if (meta) b.title = meta.name + ' ' + meta.version + ' · ' + meta.author;
+      b.dataset.choice = id;
+      b.setAttribute('aria-pressed', String(currentDesign() === id));
+      b.onclick = () => choose(id, b);
+      group.appendChild(b);
+      const opt = el('option', null, label);
+      opt.value = id;
+      compact.appendChild(opt);
+    }
+    compact.value = currentDesign();
+    compact.onchange = () => choose(compact.value, compact);
+    if (choices.length > 7 || choices.reduce((n,[,name]) => n + name.length,0) > 56) {
+      group.hidden = true;
+      compact.style.display = 'block';
+    }
+    field.append(group, compact);
+  }
+  themePacks.controls(field);
+  return row;
+}
 function drawSettings(root) {
-  root.appendChild(seg('Status label', 'chip', [['date', 'Date'], ['days', 'Days'], ['none', 'None']]));
-  root.appendChild(seg('Theme', 'theme', [['system', 'System'], ...Object.entries(THEMES)]));
-  root.appendChild(seg('Palette', 'palette', Object.entries(PALETTES)));
+  root.appendChild(el('h2', null, 'Appearance'));
+  root.appendChild(designPicker());
+  root.appendChild(seg('Mode', 'theme', [['system', 'System'], ...Object.entries(THEMES)]));
+  if (canChoosePalette(currentDesign())) root.appendChild(seg('Palette', 'palette', Object.entries(PALETTES)));
+  else {
+    const fixed = el('div', 'set-row');
+    fixed.append(el('span', 'set-label', 'Palette'), el('span', 'design-note', 'Theme default'));
+    root.appendChild(fixed);
+  }
   root.appendChild(seg('Color style', 'color', [['full', 'Full'], ['soft', 'Soft'], ['mono', 'Mono']]));
+  root.appendChild(el('h2', null, 'Workflow'));
+  root.appendChild(seg('Status label', 'chip', [['date', 'Date'], ['days', 'Days'], ['none', 'None']]));
   const row = el('div', 'set-row'), n = el('input'); n.type = 'number'; n.min = 1; n.max = 365; n.value = cfg.stale; n.id = 'stale';
   const lab = el('label', 'set-label', 'Stale after (days)'); lab.htmlFor = 'stale';
   n.onchange = () => { cfg.stale = Math.max(1, Math.min(365, parseInt(n.value, 10) || 7)); saveCfg(); };
@@ -398,6 +448,7 @@ function drawSettings(root) {
   const ql = el('label', 'set-label', 'Quiet project after (days)'); ql.htmlFor = 'quiet';
   qn.onchange = () => { cfg.quiet = Math.max(1, Math.min(365, parseInt(qn.value, 10) || 14)); saveCfg(); };
   qr.append(ql, qn); root.appendChild(qr);
+  root.appendChild(el('h2', null, 'Workspace'));
   const ws = el('div', 'set-row'), ch = el('button', 'btn', 'Change folder');
   ch.onclick = () => openWorkspace(() => FS.pick());
   ws.append(el('span', 'set-label', 'Workspace'), el('span', 'chip', FS.where), ch); root.appendChild(ws);

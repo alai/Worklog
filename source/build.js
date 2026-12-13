@@ -1,7 +1,8 @@
 // 构建未压缩和标准压缩的两个单文件应用：npm ci，然后 node build.js
-const fs = require('fs'), r = (f) => fs.readFileSync(__dirname + '/src/' + f, 'utf8');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { standardMinify, toolVersions } = require('./minify');
+const r = f => fs.readFileSync(__dirname + '/src/' + f, 'utf8');
 const html = `<!DOCTYPE html>
 <!--
   Worklog — a local, plain-text project and task journal.
@@ -18,12 +19,14 @@ const html = `<!DOCTYPE html>
 <meta name="theme-color" content="#ffffff">
 <title>Worklog</title>
 <style>
-${r('style.css')}</style>
+${r('style.css')}
+${r('themes/picker.css')}</style>
 </head>
 <body>
 ${r('body.html')}<script>
 ${r('core.js')}
 ${r('fs.js')}
+${r('themes/loader.js').replace('__THEME_PUBLIC_KEY__', r('themes/public-key.txt').trim())}
 ${r('app.js')}
 ${r('views.js')}
 ${r('cards.js')}
@@ -32,7 +35,7 @@ ${r('backup.js')}</script>
 </html>
 `;
 (async () => {
-  const tools = toolVersions(), minified = await standardMinify(html);
+  const tools = toolVersions(), minified = (await standardMinify(html)).trimEnd();
   const artifacts = { 'worklog.html': html, 'worklog.min.html': minified };
   const manifest = { tools, policy: { topLevelMangling: false, propertyMangling: false }, files: {} };
   fs.mkdirSync(__dirname + '/dist', { recursive: true });

@@ -601,6 +601,38 @@ del{color:var(--muted);text-decoration-color:var(--faint)}
 .wf-more,.wf-clear{border:0;background:none;font-size:12px;color:var(--muted);cursor:pointer;padding:0 6px;height:24px;border-radius:6px}
 .wf-more:hover,.wf-clear:hover{background:var(--soft);color:var(--ink)}
 .wf-clear{margin-left:auto}
+
+html.theme-wait{visibility:hidden}   /* 启动时等主题缓存，最多 400 ms */
+.design-note{color:var(--muted);font-size:13px}
+#view .set-row .seg{max-width:100%;overflow-x:auto}
+#view .set-row .seg button{flex:none}
+
+.design-row{align-items:flex-start;max-width:900px;border-bottom-color:transparent;background:linear-gradient(var(--line),var(--line)) left bottom/min(640px,100%) 1px no-repeat}   /* 主题多了一行放不下：这一行放宽，窄时改用下拉框 */
+#view .design-row>.set-label{line-height:32px}
+.design-field{flex:1 1 220px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:32px}
+.design-picker button{white-space:nowrap}
+.design-picker button:focus-visible{outline-offset:-3px}
+.design-compact{display:none;font:inherit;font-size:13px;height:32px;max-width:calc(100% - 40px);min-width:0;padding:0 10px;border:1px solid var(--line);color:var(--ink);background:var(--panel);border-radius:7px}
+/* Keep the theme selector on one line when the 380px side panel is open. */
+@media(max-width:1560px){
+ #app.cards-open .design-picker.seg{display:none}
+ #app.cards-open .design-compact{display:block}
+}
+@media(max-width:1180px){
+ .design-picker.seg{display:none}
+ .design-compact{display:block}
+}
+
+#addon-toggle{width:auto;min-width:32px;min-height:32px;align-items:center;justify-content:center;color:var(--muted);font:inherit;font-size:13px;border-radius:6px}
+#addon-toggle:hover,#addon-toggle[aria-expanded=true]{background:var(--soft);color:var(--ink);border-color:var(--line)}
+#addon-caption:not(:empty){margin-inline:6px}
+#addon-panel{flex:0 0 100%;min-width:0;padding:2px 0 5px}
+.pack-info,.pack-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pack-info{margin-bottom:8px;overflow-wrap:anywhere}
+#addon-source{color:var(--ink)}
+#addon-status::before{content:"· ";margin-right:3px}
+.pack-actions .btn{white-space:nowrap;padding-inline:9px}
+.pack-actions .btn:active{transform:translateY(1px);opacity:.75}
 </style>
 </head>
 <body>
@@ -1380,6 +1412,270 @@ const FS = {
   age(date) { const e = this.files.get(date); return e ? Date.now() - e.mtime : Infinity; }
 };
 
+// The theme directory is read-only
+// and is never passed to FS.pick(), FS.locate(), or the journal backup code.
+const themePacks = (() => {
+  const publicKey = 'MCowBQYDK2VwAyEAOlQkT7rqYMm4olINykACX/hrYCgQV8ACUBLxwkmjEbA=', limit = 4 * 1024 * 1024;
+  let key, scanned = false;
+  const unpack = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
+  function newer(a, b) {
+    for (let i=0; i<3; i++) {
+      const order = +a.parts[i] - +b.parts[i];
+      if (order) return order > 0;
+    }
+    return a.signature > b.signature;
+  }
+  async function verify(raw) {
+    if (typeof raw !== 'string' || raw.length > limit || !/^Worklog-Theme\/1 [A-Za-z0-9+/]{86}==\n/.test(raw)) return;
+    const signature = raw.slice(16,104);
+    const bytes = new TextEncoder().encode(raw.slice(105));
+    if (bytes.length + 105 > limit) return;
+    if (!key) key = crypto.subtle.importKey('spki',unpack(publicKey),'Ed25519',false,['verify']);
+    if (!await crypto.subtle.verify('Ed25519',await key,unpack(signature),bytes)) return;
+    const split = raw.indexOf('\n',105);
+    if (split < 0 || split > 2048) return;
+    const m = JSON.parse(raw.slice(105,split)), css = raw.slice(split+1);
+    if (!m || m.api !== 1 || typeof m.id !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(m.id) || m.id === 'original' ||
+        ![m.name,m.author].every(x => typeof x === 'string' && x.trim() && x.length <= 48 && !/[<>\x00-\x1f]/.test(x)) ||
+        typeof m.version !== 'string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(m.version) ||
+        !Number.isSafeInteger(m.order) || typeof m.palette !== 'boolean' || m.dark !== true) return;
+    // Official signatures are required even for cached CSS. Permit only inline image URLs.
+    const plain = css.replace(/url\("data:image\/(?:svg\+xml|png|webp);base64,[a-zA-Z0-9+/=]+"\)/g,'');
+    if (!css.includes(':where([data-design='+m.id+'])') ||
+        /[\\<]|@(?!media\b|supports\b|keyframes\b)|(?:url|image-set|expression)\s*\(|(?:https?|javascript):/i.test(plain)) return;
+    return {meta:m, signature, parts:m.version.split('.'), raw, css};
+  }
+  const folderKey = 'worklog-theme-folder', cacheKey = 'worklog-theme-cache';
+  let root = null, selected = null, revision = 0, selection = 0, restored = false;
+  let cached, prompted = false;   // cached：IndexedDB 里缓存的主题签名（undefined = 还不知道）
+  let status = '', needsGrant = false, scanning = false, picking = false;
+  let expanded = false;
+  const styles = new Map();
+  const path = () => selected ? selected.name + '/' : (root ? root.name : 'Workspace') + '/themes/';
+
+  function displayStatus() {
+    const node = $('#addon-status');
+    if (!node) return;
+    node.textContent = scanning ? 'Checking ' + path() + '…' : status;
+    $('#addon-source').textContent = selected ? 'Custom folder' : 'Workspace folder';
+    $('#addon-default').hidden = !selected;
+    $('#addon-caption').textContent = needsGrant ? 'Access required' : styles.size ? '' : 'Theme folder';
+    $('#addon-toggle').title = 'Manage theme folder · ' + path();
+    $('#addon-refresh').textContent = scanning ? 'Checking…' : needsGrant ? 'Allow access' : 'Refresh';
+    $('#addon-refresh').setAttribute('aria-busy', String(scanning));
+  }
+  function install(found) {
+    let changed = false;
+    for (const [id,item] of styles) {
+      if (found.get(id)?.signature === item.signature) continue;
+      item.node.remove();
+      styles.delete(id);
+      delete DESIGNS[id];
+      changed = true;
+    }
+    for (const [id,item] of found) {
+      if (styles.has(id)) continue;
+      const node = document.createElement('style');
+      node.dataset.pack = id;
+      node.textContent = item.css;
+      document.head.appendChild(node);
+      item.node = node;
+      styles.set(id,item);
+      changed = true;
+    }
+    if (changed) {
+      const sorted = [...styles.values()].sort((a,b) => a.meta.order-b.meta.order || compare(a.meta.id,b.meta.id));
+      for (const item of sorted) delete DESIGNS[item.meta.id];
+      for (const item of sorted) DESIGNS[item.meta.id] = item.meta.name;
+      applyTheme();
+      if (view === 'settings') drawView();
+    }
+    displayStatus();
+  }
+  async function refresh(manual = false) {
+    const workspace = root, dir = selected, epoch = ++revision;
+    if (!workspace) return;
+    const stale = () => epoch !== revision || FS.dir !== workspace;
+    const found = new Map();
+    let bad = 0, problem = '', grant = false;
+    scanning = true;
+    displayStatus();
+    try {
+      if (dir && dir.queryPermission) {
+        // Only a direct button click may prompt for access.
+        const perm = manual && needsGrant
+          ? await dir.requestPermission({mode:'read'})
+          : await dir.queryPermission({mode:'read'});
+        if (perm !== 'granted') grant = true;
+      }
+      if (stale()) return;
+      if (grant) problem = 'Allow access to ' + path() + ' or choose another folder.';
+      else {
+        const folder = dir || await workspace.getDirectoryHandle('themes');
+        for await (const [name, handle] of folder.entries()) {
+          if (stale()) return;
+          if (handle.kind !== 'file' || !/\.worklog-theme$/i.test(name) || name.startsWith('.')) continue;
+          try {
+            const file = await handle.getFile();
+            if (file.size > limit) { bad++; continue; }
+            const raw = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer());
+            const result = await verify(raw);
+            if (!result) bad++;
+            else {
+              const id = result.meta.id;
+              if (!found.has(id) || newer(result,found.get(id))) found.set(id,result);
+            }
+          } catch (e) { bad++; }
+        }
+      }
+    } catch (e) {
+      problem = e.name === 'NotFoundError' ? 'Folder not found: ' + path() : 'Cannot read ' + path();
+    }
+    if (stale()) return;
+    scanning = false;
+    needsGrant = grant;
+    const count = found.size;
+    const summary = count ? count + ' installed' : 'No themes found';
+    status = problem || (summary + ' · ' + path() + (bad ? ' · ' + bad + ' unrecognized' : ''));
+    // 只是缺授权时不卸下已经在用的主题（比如启动时从缓存装上的），等授权后再核对
+    if (!grant) {
+      scanned = true;
+      install(found);
+      sync();
+    } else displayStatus();
+    // 想用的主题没装上、又是因为主题文件夹缺授权：在底部提示一次，点按钮即可授权（按钮点击才允许弹出授权框）
+    if (grant && !manual && !prompted && typeof cfg !== 'undefined' && cfg.design && cfg.design !== 'original' && !styles.has(cfg.design)) {
+      prompted = true;
+      toast('The theme folder needs access again: ' + path(), ['Allow', () => refresh(true)]);
+    }
+    if (manual && view === 'settings') toast(status + (!count && !grant ? ' · Choose a folder containing .worklog-theme files.' : ''));
+  }
+  async function remember(dir) {
+    const token = ++selection;
+    selected = dir;
+    needsGrant = false;
+    const scan = refresh(true);
+    try {
+      await FS.idb('readwrite', store => dir ? store.put(dir, folderKey) : store.delete(folderKey));
+    } catch (e) {
+      if (token === selection) toast('Theme folder preference could not be saved for next time.');
+    }
+    await scan;
+  }
+  async function choose() {
+    if (picking) return;
+    picking = true;
+    try {
+      let dir = await window.showDirectoryPicker({id:'worklog-themes', mode:'read'});
+      // Accept the add-on distribution folder or the themes folder itself.
+      if (dir.name.toLowerCase() !== 'themes') {
+        try { dir = await dir.getDirectoryHandle('themes'); }
+        catch (e) { if (e.name !== 'NotFoundError') throw e; }
+      }
+      await remember(dir);
+    } catch (e) {
+      if (e.name !== 'AbortError') toast('Cannot open the theme folder. Choose a readable local folder.');
+    } finally { picking = false; }
+  }
+  function open(dir) {
+    if (root && root !== dir && !selected) { status = ''; install(new Map()); }
+    if (root !== dir) {
+      root = dir;
+      scanned = false;
+    }
+    // Resolve the saved read-only directory before scanning the workspace.
+    if (!restored && FS.idb) {
+      restored = true;
+      const token = selection, epoch = revision;
+      FS.idb('readonly', store => store.get(folderKey)).then(saved => {
+        if (token === selection && saved?.kind === 'directory') selected = saved;
+      }).catch(() => {}).finally(() => { if (token === selection && (epoch === revision || selected)) refresh(); });
+    } else refresh();
+  }
+  function controls(container) {
+    const toggle = el('button', 'icon-btn');
+    toggle.type = 'button';
+    toggle.id = 'addon-toggle';
+    toggle.setAttribute('aria-label', 'Manage theme folder');
+    toggle.setAttribute('aria-controls', 'addon-panel');
+    toggle.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5a1.5 1.5 0 0 1 1.5-1.5H8l2 2h6.5A1.5 1.5 0 0 1 18 7v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 15ZM2 8h16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/></svg>';
+    const caption = el('span', '');
+    caption.id = 'addon-caption';
+    toggle.appendChild(caption);
+    const line = el('div', 'pack-row');
+    line.id = 'addon-panel';
+    function disclose(open) {
+      expanded = open;
+      line.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+    disclose(expanded);
+    toggle.onclick = () => disclose(!expanded);
+    line.onkeydown = event => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        disclose(false);
+        toggle.focus();
+      }
+    };
+    const info = el('div', 'pack-info');
+    const source = el('span', 'design-note');
+    source.id = 'addon-source';
+    const message = el('span', 'design-note');
+    message.id = 'addon-status';
+    message.setAttribute('role', 'status');
+    info.append(source, message);
+    const actions = el('div', 'pack-actions');
+    function button(id, text, handler) {
+      const b = el('button', 'btn', text);
+      b.type = 'button';
+      b.id = id;
+      b.onclick = handler;
+      actions.appendChild(b);
+      return b;
+    }
+    button('addon-refresh','Refresh', () => refresh(true));
+    button('addon-choose','Choose folder…', choose).title = 'Choose a folder containing .worklog-theme files';
+    button('addon-default','Use workspace', () => remember(null)).title = 'Read themes from the current workspace again';
+    line.append(info,actions);
+    container.appendChild(toggle);
+    container.appendChild(line);
+    displayStatus();
+  }
+  // A verified cache can paint first, but must never displace a completed directory scan.
+  function boot() {
+    if (!FS.idb) return;
+    const want = cfg.design, cl = document.documentElement.classList;
+    const wait = want && want !== 'original';
+    if (wait && cl) cl.add('theme-wait');
+    const reveal = () => cl && cl.remove('theme-wait');
+    const timer = setTimeout(reveal,400);
+    FS.idb('readonly', store => store.get(cacheKey)).then(async c => {
+      cached = c ? c.signature || 'legacy' : null;
+      if (!wait || !c || scanned || c.id !== want) return;
+      const item = await verify(c.raw);
+      if (!item || item.meta.id !== want || scanned || cfg.design !== want) return;
+      install(new Map([[want,item]]));
+    }).catch(() => { cached = null; }).finally(() => { clearTimeout(timer); reveal(); sync(); });
+  }
+  function sync() {
+    if (typeof cfg === 'undefined' || !FS.idb || cached === undefined) return;
+    const id = cfg.design, item = styles.get(id);
+    if (item && cached !== item.signature) {
+      cached = item.signature;
+      FS.idb('readwrite', store => store.put({id,signature:cached,raw:item.raw},cacheKey)).catch(() => { cached = null; });
+    } else if (!item && (scanned || id === 'original') && cached) {
+      cached = null;
+      FS.idb('readwrite', store => store.delete(cacheKey)).catch(() => {});
+    }
+  }
+  window.addEventListener('focus', () => {
+    if (view === 'settings' && !scanning && !picking) refresh();
+  });
+  return {open, refresh, controls, boot, sync, metadata: id => styles.get(id)?.meta};
+})();
+
 // Worklog 界面：Journal 块编辑器，接内核与本地目录。
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1391,19 +1687,31 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.44';
-// 外观由三项组合：THEMES 选亮暗（System 跟随系统），PALETTES 选色板，cfg.color 选着色强度（Full/Soft/Mono）。
-// 登记在这里的名字会自动出现在 Settings；对应的变量写在 style.css
+const APP_VERSION = '0.45';
+// cfg.theme keeps the existing light/dark/system setting. Design is independent.
+const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
+const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
+const canChoosePalette = design => design === 'original' || themePacks.metadata(design)?.palette === true;
 const THEMES = { light: 'Light', dark: 'Dark' };
 const PALETTES = { default: 'Default', solarized: 'Solarized', gruvbox: 'Gruvbox', catppuccin: 'Catppuccin' };   // 色板：和亮暗独立，style.css 里每个色板各有亮、暗两段
-const cfg = { chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
+const cfg = { design: 'original', chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('worklog-cfg') || '{}')); } catch (e) { /* 忽略 */ }
 function saveCfg() { try { localStorage.setItem('worklog-cfg', JSON.stringify(cfg)); } catch (e) { /* 忽略 */ } applyTheme(); }
 const darkMq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
-function applyTheme() { const r = document.documentElement; if (PALETTES[cfg.palette] && cfg.palette !== 'default') r.dataset.palette = cfg.palette; else delete r.dataset.palette; r.dataset.color = cfg.color; document.documentElement.dataset.theme = THEMES[cfg.theme] ? cfg.theme : (darkMq && darkMq.matches ? 'dark' : 'light');
-  const m = document.querySelector('meta[name=theme-color]'), bg = getComputedStyle(r).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg; }   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
+function applyTheme() {
+  const r = document.documentElement;
+  const active = currentDesign();
+  r.dataset.design = active;
+  if (canChoosePalette(active) && PALETTES[cfg.palette] && cfg.palette !== 'default') r.dataset.palette = cfg.palette;
+  else delete r.dataset.palette;
+  r.dataset.color = cfg.color;
+  r.dataset.theme = THEMES[cfg.theme] ? cfg.theme : (darkMq && darkMq.matches ? 'dark' : 'light');
+  const m = document.querySelector('meta[name=theme-color]'), bg = getComputedStyle(r).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg;   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
+  themePacks.sync();   // 正在用的主题包存进缓存，下次启动先套上
+}
 if (darkMq) darkMq.addEventListener('change', applyTheme);
 applyTheme();
+themePacks.boot();
 const dirty = new Set(), force = new Set();
 let navCur = null, navIdx = null;   // 键盘导航的焦点：Journal 记块的 key，列表页记第几条
 let saveTimer = null, saving = Promise.resolve(), loadInfo = '';
@@ -2146,6 +2454,7 @@ async function start() {
   lockedOut = !await acquireWorkspaceLock(); readOnly = lockedOut;
   const t0 = performance.now();
   const pairs = await FS.loadAll(), t1 = performance.now(), back = [];
+  themePacks.open(FS.dir);
   $('#gate').hidden = true; $('#app').hidden = false;
   // 文件数比上次骤减（比如 data 被空文件夹覆盖了）：先停下来、不写任何东西，让用户决定
   const prev = lockedOut ? null : BK.check(pairs.length);
@@ -2241,6 +2550,7 @@ function show(v, arg) {
   $('#journal').hidden = true; $('#view').hidden = false;
   drawNav(); drawView();
   $('#view').scrollTop = 0;
+  if (v === 'settings') themePacks.refresh();
 }
 
 // 点到标签去标签页，点到项目引用去项目页
@@ -2602,11 +2912,60 @@ function seg(label, key, options) {
   row.appendChild(g);
   return row;
 }
+function designPicker() {
+  const row = el('div', 'set-row design-row'), field = el('div', 'design-field');
+  row.append(el('span', 'set-label', 'Theme'), field);
+  const choices = Object.entries(DESIGNS);
+  if (choices.length === 1) {
+    field.appendChild(el('span', 'design-note', DESIGNS.original));
+  } else {
+    const group = el('div', 'seg design-picker'), compact = el('select', 'design-compact');
+    group.setAttribute('role', 'group');
+    for (const control of [group, compact]) control.setAttribute('aria-label', 'Theme');
+    function choose(id, control) {
+      const focus = document.activeElement === control;
+      cfg.design = id; saveCfg(); drawView();
+      if (focus) {
+        const target = $('#view [data-choice="' + id + '"]');
+        (target.offsetWidth ? target : $('#view .design-compact')).focus({preventScroll: true});
+      }
+    }
+    for (const [id, label] of choices) {
+      const b = el('button', 'design-option', label);
+      const meta = themePacks.metadata(id);
+      if (meta) b.title = meta.name + ' ' + meta.version + ' · ' + meta.author;
+      b.dataset.choice = id;
+      b.setAttribute('aria-pressed', String(currentDesign() === id));
+      b.onclick = () => choose(id, b);
+      group.appendChild(b);
+      const opt = el('option', null, label);
+      opt.value = id;
+      compact.appendChild(opt);
+    }
+    compact.value = currentDesign();
+    compact.onchange = () => choose(compact.value, compact);
+    if (choices.length > 7 || choices.reduce((n,[,name]) => n + name.length,0) > 56) {
+      group.hidden = true;
+      compact.style.display = 'block';
+    }
+    field.append(group, compact);
+  }
+  themePacks.controls(field);
+  return row;
+}
 function drawSettings(root) {
-  root.appendChild(seg('Status label', 'chip', [['date', 'Date'], ['days', 'Days'], ['none', 'None']]));
-  root.appendChild(seg('Theme', 'theme', [['system', 'System'], ...Object.entries(THEMES)]));
-  root.appendChild(seg('Palette', 'palette', Object.entries(PALETTES)));
+  root.appendChild(el('h2', null, 'Appearance'));
+  root.appendChild(designPicker());
+  root.appendChild(seg('Mode', 'theme', [['system', 'System'], ...Object.entries(THEMES)]));
+  if (canChoosePalette(currentDesign())) root.appendChild(seg('Palette', 'palette', Object.entries(PALETTES)));
+  else {
+    const fixed = el('div', 'set-row');
+    fixed.append(el('span', 'set-label', 'Palette'), el('span', 'design-note', 'Theme default'));
+    root.appendChild(fixed);
+  }
   root.appendChild(seg('Color style', 'color', [['full', 'Full'], ['soft', 'Soft'], ['mono', 'Mono']]));
+  root.appendChild(el('h2', null, 'Workflow'));
+  root.appendChild(seg('Status label', 'chip', [['date', 'Date'], ['days', 'Days'], ['none', 'None']]));
   const row = el('div', 'set-row'), n = el('input'); n.type = 'number'; n.min = 1; n.max = 365; n.value = cfg.stale; n.id = 'stale';
   const lab = el('label', 'set-label', 'Stale after (days)'); lab.htmlFor = 'stale';
   n.onchange = () => { cfg.stale = Math.max(1, Math.min(365, parseInt(n.value, 10) || 7)); saveCfg(); };
@@ -2615,6 +2974,7 @@ function drawSettings(root) {
   const ql = el('label', 'set-label', 'Quiet project after (days)'); ql.htmlFor = 'quiet';
   qn.onchange = () => { cfg.quiet = Math.max(1, Math.min(365, parseInt(qn.value, 10) || 14)); saveCfg(); };
   qr.append(ql, qn); root.appendChild(qr);
+  root.appendChild(el('h2', null, 'Workspace'));
   const ws = el('div', 'set-row'), ch = el('button', 'btn', 'Change folder');
   ch.onclick = () => openWorkspace(() => FS.pick());
   ws.append(el('span', 'set-label', 'Workspace'), el('span', 'chip', FS.where), ch); root.appendChild(ws);

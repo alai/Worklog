@@ -69,7 +69,7 @@ checks artifacts that have already been built.
 Set `APP_VERSION` in `src/app.js`, then, for example:
 
 ```sh
-npm run package -- 0.44 /path/to/release-output
+npm run package -- 0.45 /path/to/release-output
 ```
 
 Packaging rebuilds, verifies the version and runs all release checks **before**
@@ -84,3 +84,7 @@ Rebuild a distributed copy by running `npm ci && npm run build` inside its
 `source/` folder. The two application files should match the release manifest.
 
 This command creates local artifacts only; it does not upload a GitHub release.
+
+## Theme API 1
+
+The app contains a verification key and a CSS loader. No theme collection or signing key is needed to build Worklog. Run `node test/themes.test.js` for tests using a temporary key. To check a release collection as well, set `WORKLOG_TEST_THEMES` to its directory of signed files before running the tests. Keep the original trusted public key for compatible builds.
