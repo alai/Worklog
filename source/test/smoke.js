@@ -163,7 +163,7 @@
       const items = qa('#ac .ac-item').map((x) => x.textContent), ci = qa('#ac .ac-item').findIndex((x) => x.classList.contains('create') && /New project/.test(x.textContent));
       for (let i = 0; i < 30 && !qa('#ac .ac-item')[ci].classList.contains('on'); i++) hit('ArrowDown'); hit('Enter'); await sleep(30);
       const pj = Object.values(projects(S)).find((x) => /Fresh Plan/.test(x.name));
-      log.push('create project from [[ menu: menu=' + JSON.stringify(items.slice(-1)) + ' name=' + JSON.stringify(pj && pj.name) + ' file has ' + JSON.stringify((serializePage(S, cur).match(/\[\[PJ\/[^\]]*Fresh Plan[^\]]*\]\]/) || [''])[0]));
+      log.push('create project from [[ menu: menu=' + JSON.stringify(items.filter((x) => /New project/.test(x))) + ' name=' + JSON.stringify(pj && pj.name) + ' file has ' + JSON.stringify((serializePage(S, cur).match(/\[\[PJ\/[^\]]*Fresh Plan[^\]]*\]\]/) || [''])[0]));
       if (act().blur) act().blur(); await sleep(30);
       { // 改名：直接改项目声明那一行的文字（修掉以前误加的引号就靠它）
         await go(cur, pj && S.pages[cur].find((x) => x.id === pj.id).key); const t2 = act(); t2.value = 'Fresh Plan Renamed'; t2.dispatchEvent(new Event('input')); t2.blur(); await sleep(30);
@@ -427,6 +427,78 @@
       for (let i = 0; i < seq.length; i++) { kb('l'); out.push(nm()); }
       const endToast = q('#toast').textContent; kb('h'); out.push('h:' + nm()); kb('ArrowLeft'); out.push('←:' + nm());
       log.push('project pages H/L: seq=' + seq.map((x) => stats(S, today()).N[x].name).join(' > ') + ' | walk ' + out.join(' > ') + ' | at end toast="' + endToast + '"');
+    }
+    // ---- 概念：[["名字"|ID]]，[[ 菜单里新建和引用，【【 等同于 [[，概念页，改名后各处显示新名字 ----
+    { const D = '2031-07-05'; await go(D); let ta;
+      const typeCh = (ch) => { const p = ta.selectionStart; ta.value = ta.value.slice(0, p) + ch + ta.value.slice(p); ta.setSelectionRange(p + 1, p + 1); ta.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: ch })); };
+      const hit = (k) => { const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); ta.dispatchEvent(ev); return ev.defaultPrevented; };
+      const pick = async (re) => { const i = qa('#ac .ac-item').findIndex((x) => re.test(x.textContent)); for (let n = 0; n < 30 && i >= 0 && !qa('#ac .ac-item')[i].classList.contains('on'); n++) hit('ArrowDown'); hit('Enter'); await sleep(30); };
+      q('#add').click(); ta = act(); for (const ch of 'Ask about ') typeCh(ch); typeCh('['); typeCh('['); typeCh('"'); for (const ch of 'Fresh Idea') typeCh(ch);
+      const m1 = qa('#ac .ac-item').map((x) => x.textContent).join(' | ');
+      await pick(/New concept/); ta = act(); const t1 = ta.value; ta.blur(); await sleep(30);
+      const c = Object.values(index(S).C).find((x) => x.name === 'Fresh Idea'), declTop = S.pages[D].some((b) => b.type === 'concept' && b.id === (c && c.id));
+      q('#add').click(); ta = act(); typeCh('【'); typeCh('【'); const ime = ta.value; for (const ch of 'fresh') typeCh(ch);
+      const m2 = qa('#ac .ac-item').map((x) => x.textContent).join(' | ');
+      await pick(/Fresh IdeaConcept/); ta = act(); for (const ch of 'follow-up') typeCh(ch); ta.blur(); await sleep(30);
+      const shown = qa('#editor .view .cref:not(.decl)').map((x) => x.textContent).join(',');
+      log.push('concept menu: with quote [' + m1 + '] -> "' + t1.replace(c ? c.id : '~', 'ID') + '" decl at top level=' + declTop + ' | 【【 -> "' + ime + '" then "fresh" [' + m2 + '] | shown as ' + shown);
+      qa('#editor .view .cref:not(.decl)')[0].click(); await sleep(30);
+      const page = view + ' "' + q('#view h1 .cref').textContent + '" ' + qa('#view h2').map((x) => x.textContent).join(' / ') + ' rows=' + qa('#view .rec').length;
+      const decl = S.pages[D].find((b) => b.type === 'concept'); decl.text = 'Fresh Idea 2026'; bump(S); drawView(); await sleep(20);
+      const renamed = q('#view h1 .cref').textContent + ' | journal: ' + (await go(D), await sleep(20), qa('#editor .view .cref:not(.decl)').map((x) => x.textContent).join(','));
+      const line = S.pages[D].find((b) => b.type === 'ord' && /Ask about/.test(b.text));
+      log.push('concept page: ' + page + ' | after rename: ' + renamed + ' | export text="' + exportLine(line.text, false, index(S)) + '" roam="' + exportLine(line.text, true, index(S)) + '" quote="' + refText(line) + '"');
+      { // 页面标题就地改名：概念页、项目页；Enter 确认、Esc 取消、空名不改、Ctrl+Z 撤销
+        const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+        const retitle = async (sel, v, k = 'Enter') => { q(sel).click(); await sleep(10); const inp = document.activeElement, ok = inp.classList.contains('title-edit') && inp.value; inp.value = v; key(k); await sleep(30); return ok; };
+        show('concept', c.id); await sleep(20);
+        const got = await retitle('#view h1 .renamable', 'Fresh "Idea" 2027'), afterC = q('#view h1 .cref').textContent + '/' + decl.text;
+        await retitle('#view h1 .renamable', 'nope', 'Escape'); const afterEsc = q('#view h1 .cref').textContent;
+        await retitle('#view h1 .renamable', '   '); const afterEmpty = q('#view h1 .cref').textContent;
+        undoStep(false); await sleep(30); drawView(); await sleep(10); const afterUndo = q('#view h1 .cref').textContent;
+        const st = stats(S, today()), pj = Object.values(index(S).P).find((x) => st.N[x.id] && !st.N[x.id].closed), old = pj.name;
+        show('project', pj.id); await sleep(20); await retitle('#view .pj-head.page .renamable', old + ' X'); const afterP = q('#view .pj-head.page .pj-name').textContent === old + ' X' && index(S).P[pj.id].name === old + ' X';
+        await retitle('#view .pj-head.page .renamable', old); const back = index(S).P[pj.id].name === old;
+        { const tg = [...index(S).tags.keys()].find((k) => k[0] === '@' && recordsByTag(S, k).length > 0), n0 = recordsByTag(S, tg).length;
+          show('tag', tg); await sleep(20); const crumb = q('#view .crumb').textContent;
+          await retitle('#view h1 .renamable', 'Smoke Person'); const ren = viewArg === '@Smoke Person' && recordsByTag(S, '@Smoke Person').length === n0 && !recordsByTag(S, tg).length && S.pages[recordsByTag(S, '@Smoke Person')[0].page].some(function f(b) { return /@\{Smoke Person\}/.test(b.text) || b.children.some(f); });
+          await sleep(20); undoStep(false); await sleep(30); const back = viewArg === tg && recordsByTag(S, tg).length === n0;
+          show('tag', '#smoke'); await sleep(10); const crumb2 = q('#view .crumb').textContent;
+          log.push('tag rename: crumbs ' + crumb + '/' + crumb2 + ' | renamed everywhere=' + ren + ' | undo restores=' + back); }
+        log.push('title rename: input=' + got + ' concept -> ' + afterC + ' | esc keeps ' + afterEsc + ' | empty keeps ' + afterEmpty + ' | undo -> ' + afterUndo + ' | project renamed=' + afterP + ' restored=' + back);
+        await go(D); await sleep(20);
+      }
+      { const n0 = S.pages[D].length; q('#add').click(); ta = act(); typeCh('['); typeCh('['); typeCh('"'); for (const ch of 'Solo Thing') typeCh(ch); await pick(/New concept/);
+        const solo = S.pages[D].filter((b) => b.type === 'concept' && b.text === 'Solo Thing'), here = act(), inside = !!(here && here.closest('.block') && solo[0] && here.closest('.block').parentNode.closest('.block') && here.closest('.block').parentNode.closest('.block').dataset.key === solo[0].key);
+        log.push('concept on its own line: declarations=' + solo.length + ' top-level lines added=' + (S.pages[D].length - n0) + ' cursor in a new line under it=' + inside + ' line="' + serializePage(S, D).split('\n').find((l) => l.includes('Solo Thing')).replace(/\(\([A-Za-z0-9_-]{10}\)\)/g, '((ID))').trim() + '"'); if (here && here.blur) here.blur(); await sleep(30); }
+      { // 中文输入法会自动补成对的符号：“” 和 【】，光标停在中间
+        const insX = (txt, back) => { const p = ta.selectionStart; ta.value = ta.value.slice(0, p) + txt + ta.value.slice(ta.selectionEnd); ta.setSelectionRange(p + back, p + back); ta.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: txt })); };
+        const imeX = (txt) => { const p = ta.selectionStart; ta.value = ta.value.slice(0, p) + txt + ta.value.slice(p); ta.setSelectionRange(p + txt.length, p + txt.length); ta.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText', data: txt, isComposing: true })); };
+        const res = [];
+        for (const [name, pre] of [['autopair “”', () => { typeCh('【'); typeCh('【'); insX('“”', 1); }], ['autopair 【】', () => { insX('【】', 1); insX('【】', 1); insX('“”', 1); }]]) {
+          const n0 = S.pages[D].length; q('#add').click(); ta = act(); pre(); imeX('中文概念' + res.length); await pick(/New concept/); const a2 = act(); if (a2 && a2.blur) a2.blur(); await sleep(30);
+          res.push(name + ': lines added=' + (S.pages[D].length - n0) + ' decl=' + S.pages[D].some((b) => b.type === 'concept' && b.text === '中文概念' + (res.length)));
+        }
+        q('#add').click(); ta = act(); insX('明天的 ', 4); typeCh('【'); typeCh('【'); insX('“”', 1); imeX('中文概念句中'); await pick(/New concept/); const a3 = act(); const mid = a3.value; a3.blur(); await sleep(30);
+        q('#add').click(); ta = act(); typeCh('['); typeCh('['); typeCh('"'); for (const ch of '中文概念收尾’') typeCh(ch); await pick(/New concept/); const a4 = act(); if (a4 && a4.blur) a4.blur(); await sleep(30);
+        res.push('closing ’ -> name=' + JSON.stringify((S.pages[D].find((b) => b.type === 'concept' && /收尾/.test(b.text)) || {}).text));
+        log.push('concept with Chinese IME: ' + res.join(' | ') + ' | mid-sentence text="' + mid.replace(/\|[A-Za-z0-9_-]{10}/, '|ID') + '"');
+      }
+      for (const b of S.pages[D].filter((x) => /中文概念/.test(x.text))) deleteBlock(S, b.key);
+      for (const b of S.pages[D].filter((x) => x.type === 'concept' || /Ask about|follow-up/.test(x.text))) deleteBlock(S, b.key);   // 收拾干净：这一页的文件前面就有，后面的测试照旧
+      touch(true, D); await sleep(50); await saving; show('journal');
+    }
+    // ---- 项目页的记录保留 Journal 里的层级 ----
+    { const D = '2031-08-01', P = '((nestPJ0001))', pj = ` ^pj${P} `;
+      loadPage(S, D, `<!-- worklog-schema: 0.3 -->\n- ${D} [[PJ/Nest Test]] Project created. ${P}\n  - ${D} v0.55 release notes ((nestA00001))${pj}^pr${P}\n    - ${D} feature one ((nestB00001))${pj}^pr((nestA00001))\n    - ${D} [TODO:${D}] feature two ((nestB00002))${pj}^pr((nestA00001))\n      - ${D} detail of two ((nestC00001))${pj}^pr((nestB00002))\n    - 2031-07-30 older note kept under its own day ((nestE00001))${pj}^pr((nestA00001))\n  - ${D} standalone note ((nestD00001))${pj}^pr${P}\n`, today());
+      bump(S); const e0 = cfg.pageEvents, o0 = cfg.pageOrder;
+      const rows = () => qa('#view .rec').filter((r) => r._b && r._b.own === 'nestPJ0001').map((r) => (r.style.getPropertyValue('--lv') || '0') + ':' + r._b.text.replace(/^(v0.55 |feature |detail of |older note.*|standalone )/, (m) => m.trim().split(' ')[0]).slice(0, 12));
+      cfg.pageEvents = false; cfg.pageOrder = 'new'; show('project', 'nestPJ0001'); await sleep(30); const newest = rows().join(' ');
+      const pad = (() => { const r = qa('#view .rec.nest').find((x) => x._b.id === 'nestC00001'); return r ? getComputedStyle(r).paddingLeft : 'none'; })();
+      cfg.pageOrder = 'old'; drawView(); await sleep(20); const oldest = rows().join(' ');
+      cfg.pageEvents = true; drawView(); await sleep(20); const hidden = rows().join(' ');
+      log.push('project tree: newest first ' + newest + ' | oldest first ' + oldest + ' | tasks hidden ' + hidden + ' | detail padding ' + pad);
+      cfg.pageEvents = e0; cfg.pageOrder = o0; saveCfg(); delete S.pages[D]; bump(S); show('journal');
     }
     // ---- DOING：Working 页上方横贯全宽的一栏；N 键挑出来做 / 放回收集箱 ----
     { const kb = (k, o = {}) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true }, o)));

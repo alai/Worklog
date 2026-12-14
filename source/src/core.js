@@ -13,7 +13,7 @@ function randomId() {
   return s;
 }
 
-// type: ord 普通记录 | proj 项目声明 | branch 分支声明 | head 项目标题块 | raw 无法识别的行（原样保留）
+// type: ord 普通记录 | proj 项目声明 | branch 分支声明 | concept 概念声明 | head 项目标题块 | raw 无法识别的行（原样保留）
 function mk(props) {
   return Object.assign({
     key: 'b' + (++keySeq), id: null, type: 'ord', date: null, status: null, statusDate: null,
@@ -130,11 +130,11 @@ function maskMd(t) {
 }
 const inCode = (upto) => (upto.slice(upto.lastIndexOf('\n') + 1).split('`').length - 1) % 2 === 1;   // 光标前这一行有落单的反引号：正在代码里
 const REC_RE = new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g');   // 正文里对别的记录的引用
-const REF_RE = new RegExp(`\\[\\[PJ\\/[^\\]|\\[]+\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)`, 'g');
+const REF_RE = new RegExp(`\\[\\[PJ\\/[^\\]|\\[]+\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|\\[\\["[^"\\[\\]|\\n]+"\\|(${ID_RE})\\]\\]`, 'g');   // 项目、记录、概念 [["名字"|ID]]
 let cache = { S: null, ver: -1 };
 function index(S) {
   if (cache.S === S && cache.ver === S.ver) return cache;
-  const P = {}, byId = {}, tags = new Map(), refs = new Map(), byProj = new Map(), brefs = new Map(), days = new Map();   // days：日期 → 提到它的记录；brefs：被 ((ID)) 引用的记录 → 引用它的记录
+  const P = {}, C = {}, byId = {}, tags = new Map(), refs = new Map(), byProj = new Map(), brefs = new Map(), days = new Map();   // days：日期 → 提到它的记录；brefs：被 ((ID)) 引用的记录 → 引用它的记录
   const add = (map, k, v) => { let a = map.get(k); if (!a) map.set(k, a = []); a.push(v); };
   const go = (list, ctx, page) => {
     for (const b of list) {
@@ -142,6 +142,7 @@ function index(S) {
       if (b.type === 'raw') { go(b.children, ctx, page); continue; }
       if (b.id) byId[b.id] = b;
       if (b.type === 'proj' || b.type === 'branch') { if (b.id) P[b.id] = { id: b.id, name: b.text, type: b.type, parent: b.owner, life: b.life, date: b.date }; }
+      else if (b.type === 'concept') { b.own = ctx; if (b.id && !b.del) C[b.id] = { id: b.id, name: b.text, date: b.date, origin: ctx, key: b.key }; }   // origin：声明所在的项目（或 INBOX）
       else if (b.type === 'ord') {
         b.own = ctx;   // 推导出的归属，随索引一起刷新
         // 反向链接不依赖引用方有没有 ID：刚写下、还没保存的记录也要立刻算上
@@ -159,7 +160,7 @@ function index(S) {
     }
   };
   for (const d in S.pages) go(S.pages[d], 'INBOX', d);
-  return (cache = { S, ver: S.ver, P, byId, tags, refs, byProj, brefs, days });
+  return (cache = { S, ver: S.ver, P, C, byId, tags, refs, byProj, brefs, days });
 }
 // 一条记录登记进索引的内容：标签、引用（项目和记录）、它引用了谁（反向链接用）
 // 同一条记录里同一个标签或引用出现几次都只登记一次，否则标签页会把这条记录列出好几遍
@@ -174,7 +175,7 @@ function scanText(b, t = b.text, id = b.id) {
   if (tx.indexOf('((') >= 0) { REC_RE.lastIndex = 0; while ((m = REC_RE.exec(tx))) if (m[1] !== id) recs.add(m[1]); }
   if (id) {
     TAG_RE.lastIndex = 0; while ((m = TAG_RE.exec(tx))) tags.add(m[1] + (m[2] || m[3]));
-    REF_RE.lastIndex = 0; while ((m = REF_RE.exec(tx))) refs.add(m[1] || m[2]);
+    REF_RE.lastIndex = 0; while ((m = REF_RE.exec(tx))) refs.add(m[1] || m[2] || m[3]);
     if (b.extParent) refs.add(b.extParent);
   }
   return { tags, refs, recs, days };
@@ -199,6 +200,20 @@ function reorder(S) {
   S.ver++; if (fresh) cache.ver = S.ver; if (sfresh) scache.ver = S.ver;
 }
 function projects(S) { return index(S).P; }
+// 标签改名：所有记录里的 from（如 @Rick、#idea，大括号写法也算）换成新名字；新名字能直接写就 @Name，否则 @{Name}。
+// 代码段、网址里的不动；新名字已经存在时两个标签就合并了。返回改过的页面，调用方负责保存和撤销
+function tagToken(sig, name) { return sig + (/^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/.test(name) ? name : `{${name}}`); }
+function renameTag(S, from, name) {
+  const tok = tagToken(from[0], name), to = from[0] + name, pages = new Set(); let n = 0;
+  for (const b of recordsByTag(S, from)) {
+    if (!b) continue;
+    const tx = maskMd(b.text); let out = '', last = 0, m; TAG_RE.lastIndex = 0;
+    while ((m = TAG_RE.exec(tx))) if (m[1] + (m[2] || m[3]) === from) { out += b.text.slice(last, m.index) + tok; last = m.index + m[0].length; n++; }
+    if (last) { b.text = out + b.text.slice(last); pages.add(b.page); }
+  }
+  if (pages.size) bump(S);
+  return { to, pages: [...pages], n };
+}
 function recordsByTag(S, tag) { const ix = index(S); return (ix.tags.get(tag) || []).map((id) => ix.byId[id]); }
 function referenced(S, id) { return !!id && (index(S).refs.get(id) || []).some((x) => x !== id); }
 
@@ -209,13 +224,16 @@ function projectPath(P, id) {
 }
 function normName(s) { return s.normalize('NFC').trim().replace(/\s+/g, ' ').replace(/[A-Z]/g, (c) => c.toLowerCase()); }
 function matchProjects(S, name) { const n = normName(name); return Object.values(projects(S)).filter((p) => normName(p.name) === n); }
+function matchConcepts(S, name) { const n = normName(name); return Object.values(index(S).C).filter((c) => normName(c.name) === n); }
 
 // 归属由缩进推导：声明块和项目标题块为其下的记录提供项目，普通块沿用上层，顶层为 Inbox
-function childCtx(b, ctx) { return b.type === 'head' ? b.proj : (b.type === 'ord' || b.type === 'raw' ? ctx : b.id); }
-function ownerAt(S, key) {
+// 概念声明不改变归属：在项目里时子项仍属于项目；在顶层时子项归到概念下（概念的说明），不进 Inbox
+function childCtx(b, ctx) { return b.type === 'head' ? b.proj : (b.type === 'ord' || b.type === 'raw' ? ctx : b.type === 'concept' ? (ctx === 'INBOX' ? b.id : ctx) : b.id); }
+function ownerAt(S, key, page) {   // page：记录所在的那一天（知道的话先只找这一页，不用把几万条记录都走一遍）
   let found = 'INBOX';
   const go = (list, ctx) => { for (const b of list) { if (b.key === key) { found = ctx; return true; } if (go(b.children, childCtx(b, ctx))) return true; } return false; };
-  for (const d in S.pages) if (go(S.pages[d], 'INBOX')) break;
+  if (page && S.pages[page] && go(S.pages[page], 'INBOX')) return found;
+  for (const d in S.pages) if (d !== page && go(S.pages[d], 'INBOX')) break;
   return found;
 }
 
@@ -228,6 +246,8 @@ function normalizeRefs(S, text) {
   if (text.indexOf('[[') < 0) return text;
   return outsideCode(text, (part) => part.replace(/\[\[([^\[\]|]+)\]\]/g, (all, inner) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(inner)) return all;
+    const q = inner.match(/^\s*["“]([^"“”]+)["”]\s*$/);   // 加了引号的是概念：只找概念，不匹配项目；引号统一写成直引号
+    if (q) { const hits = matchConcepts(S, q[1]); return hits.length === 1 ? `[["${hits[0].name}"|${hits[0].id}]]` : `[["${q[1].trim()}"]]`; }
     const hits = matchProjects(S, inner.replace(/^PJ\//, ''));
     return hits.length === 1 ? `[[PJ/${hits[0].name}|${hits[0].id}]]` : all;
   }));
@@ -237,7 +257,7 @@ function normalizeRefs(S, text) {
 function commitBlock(S, b, today) {
   if (b.type === 'head' || b.type === 'raw') return;
   const before = b.text + '|' + b.status + '|' + b.type;
-  if (b.type !== 'ord') b.text = b.text.replace(/[|\[\]\n]/g, '').normalize('NFC').trim();
+  if (b.type !== 'ord') b.text = b.text.replace(b.type === 'concept' ? /[|\[\]\n"“”]/g : /[|\[\]\n]/g, '').normalize('NFC').trim();
   else {
     let t = b.text.replace(/^\n+/, '').replace(/\s+$/, '');
     const head = t.match(RE_ST), tail = head ? null : t.match(RE_ST_END);
@@ -276,6 +296,7 @@ function serializePage(S, date) {
       let payload, cont = b.note ? b.note.split('\n') : [], own = ctx;
       if (b.type === 'proj') { payload = `[[PJ/${b.text}]] Project created.` + (b.life ? ` [ARCHIVED:${b.life}]` : ''); own = null; }
       else if (b.type === 'branch') { payload = `[[PJ/${b.text}]] Branch created.` + (b.life ? ` [COMPLETED:${b.life}]` : ''); own = b.owner; }
+      else if (b.type === 'concept') payload = `[["${b.text}"]] Concept created.`;
       else if (b.type === 'head') { payload = `[[PJ/${P[b.proj] ? P[b.proj].name : (b.label || 'unknown')}|${b.proj}]]`; own = b.proj; }
       else {
         const parts = b.text.split('\n');
@@ -302,6 +323,7 @@ const RE_TAIL = new RegExp(`^(.*) \\(\\((${ID_RE})\\)\\)((?:\\s+\\^[a-z]+\\(\\S*
 const RE_LEAD_DATE = new RegExp(`^(${DATE_RE})\\s+(.*)$`);
 const RE_DECL = new RegExp(`^\\[\\[PJ\\/([^\\[\\]|]+)\\]\\] (Project|Branch) created\\.(?: \\[(ARCHIVED|COMPLETED):(${DATE_RE})\\])?$`);
 const RE_HEAD = new RegExp(`^\\[\\[PJ\\/([^\\[\\]|]+)\\|(${ID_RE})\\]\\]$`);
+const RE_CDECL = /^\[\[["“]([^"“”\[\]|]+)["”]\]\] Concept created\.$/;
 const RE_PJ = new RegExp(`^\\^pj\\(\\((${ID_RE})\\)\\)$`);
 const RE_PR = new RegExp(`^\\^pr\\(\\((${ID_RE})\\)\\)$`);
 const RE_DEL = new RegExp(`^\\^del\\((${DATE_RE})\\)$`);
@@ -332,6 +354,7 @@ function parseHeader(S, str, date, today, out, line) {
       return mk({ ...base, type: 'branch', text: x[1].trim(), owner: stored && stored !== 'INBOX' ? stored : null, life: x[3] === 'COMPLETED' ? x[4] : null });
     }
     if ((x = head.match(RE_HEAD))) return mk({ ...base, type: 'head', proj: x[2], label: x[1] });
+    if ((x = head.match(RE_CDECL))) return mk({ ...base, type: 'concept', text: x[1].trim(), del });
     const o = { ...base, stored, del };
     if ((x = head.match(RE_ST))) { takeStatus(o, x); head = head.slice(x[0].length); }
     if (!head.trim()) return bad('The record has no text');
@@ -344,6 +367,7 @@ function parseHeader(S, str, date, today, out, line) {
   let rest = str, x = rest.match(RE_LEAD_DATE);
   if (x && validDate(x[1])) { o.date = x[1]; rest = x[2]; }
   if ((x = rest.match(RE_DECL))) return mk({ ...o, type: x[2] === 'Project' ? 'proj' : 'branch', text: x[1].trim() });
+  if ((x = rest.match(RE_CDECL))) return mk({ ...o, type: 'concept', text: x[1].trim() });
   if ((x = rest.match(RE_ST))) { takeStatus(o, x); rest = rest.slice(x[0].length); }
   else if ((x = rest.match(RE_ST_END))) { takeStatus(o, x); rest = rest.slice(0, rest.length - x[0].length); }
   if (!rest.trim()) return bad('The record has no text');
@@ -411,9 +435,12 @@ function settle(S, today) {
   };
   for (const d in S.pages) pass(S.pages[d], null, 'INBOX', d);
   bump(S);
-  const { P, byId } = index(S);
+  const { P, C, byId } = index(S), cnames = new Map();
+  for (const c of Object.values(C)) { const n = normName(c.name); cnames.set(n, (cnames.get(n) || 0) + 1); }
   eachBlock(S, (b, parent, date) => {
     const push = (level, msg) => diags.push({ date, key: b.key, level, msg });
+    if (b.type === 'concept' && !b.del && cnames.get(normName(b.text)) > 1) push('warn', 'Another concept has the same name: ' + b.text);
+    if (b.type === 'ord' && b.text.indexOf('[["') >= 0) for (const m of b.text.matchAll(/\[\["[^"\[\]|\n]+"\|([A-Za-z0-9_-]{10})\]\]/g)) if (!C[m[1]]) { push('warn', 'Refers to a concept that does not exist'); break; }
     if (b.dup) push('block', 'Duplicate record ID: ' + b.id);
     if (b.conflict) push('warn', 'Ownership conflict: the mark in the file disagrees with the indentation');
     if (b.type === 'head' && !P[b.proj]) push('error', 'Project heading points to a project that does not exist');
@@ -559,6 +586,13 @@ function createProject(S, key, name, kind, parentProj) {
   bump(S); return decl;
 }
 
+// 新建概念：声明写在这一页的顶层末尾（概念是全局的，不放进正在写的项目里）；想记下来源可以手动挪到项目下
+function createConcept(S, page, name) {
+  const decl = mk({ type: 'concept', text: name.replace(/[|\[\]\n"“”]/g, '').normalize('NFC').trim(), id: newId(S), date: page });
+  (S.pages[page] || (S.pages[page] = [])).push(decl);
+  bump(S); return decl;
+}
+
 // 归入项目：上一个同级块已是该项目的标题就移到它下面，否则在当前位置插入标题块
 function wrapInProject(S, key, projId) {
   if (ownerAt(S, key) === projId) return { ok: false, msg: 'This block already belongs to that project' };
@@ -634,4 +668,4 @@ function setLife(S, id, today) {
   return { ok: true, page: b.page };
 }
 
-if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, referenced, projectPath, matchProjects, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, OPEN_ST, isOpen, toggleDoing, maskCode, maskMd, mdWalk, mdAtoms, outsideCode, inCode, retext, reorder, scanText };
+if (typeof module !== 'undefined') module.exports = { stats, setLife, daysBetween, mk, newState, bump, find, flat, index, projects, recordsByTag, renameTag, referenced, projectPath, matchProjects, matchConcepts, createConcept, childCtx, ownerAt, wrapInProject, resolveConflict, commitBlock, ensureIds, serializePage, parseFile, loadPage, settle, indent, outdent, move, moveBefore, newAfter, newBefore, split, mergeUp, deleteBlock, cycleStatus, createProject, normalizeRefs, eachBlock, hasContent, validDate, OPEN_ST, isOpen, toggleDoing, maskCode, maskMd, mdWalk, mdAtoms, outsideCode, inCode, retext, reorder, scanText };

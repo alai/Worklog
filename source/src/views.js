@@ -30,11 +30,13 @@ function show(v, arg) {
 // 点到标签去标签页，点到项目引用去项目页
 function jump(e) {
   if (e.target.closest('a.url')) return true;   // 网址：交给浏览器在新标签页打开，不进入编辑
-  const dd = e.target.closest('[data-day]'), any = dd || e.target.closest('[data-rec],.person,.kind,[data-pj]');
+  const dd = e.target.closest('[data-day]'), any = dd || e.target.closest('[data-rec],.person,.kind,[data-pj],[data-cn]');
   if (any && !cfg.cardTip && !e.target.closest('#cards')) { cfg.cardTip = 1; saveCfg(); setTimeout(() => toast('Tip: Shift+click opens it on the side, so you can keep writing here'), 400); }   // 只提示一次
   if (dd) { go(dd.dataset.day); return true; }   // 正文里的日期
   const rr = e.target.closest('[data-rec]');
   if (rr) { const r = index(S).byId[rr.dataset.rec]; if (r) { go(r.page, r.key); return true; } }
+  const cn = e.target.closest('[data-cn]');
+  if (cn && index(S).C[cn.dataset.cn]) { show('concept', cn.dataset.cn); return true; }   // 概念：去概念页
   const t = e.target.closest('.person,.kind'), p = e.target.closest('[data-pj]');
   if (t) { show('tag', t.textContent.replace(/[{}]/g, '')); return true; }
   if (p && index(S).P[p.dataset.pj]) { show('project', p.dataset.pj); return true; }
@@ -239,6 +241,8 @@ function drawProjectPage(root, id, st, ix) {
   root.appendChild(crumb);
   const head = pjHead(id, st, ix, false, null, false), decl = el('button', 'mini', 'Open in journal');
   head.classList.add('page'); head.querySelector('.goto').remove(); decl.onclick = () => go(p.date, ix.byId[id].key); head.append(decl, sortBtn('pageOrder', true));
+  const nm = head.querySelector('.pj-name'), pb = ix.byId[id] && find(S, ix.byId[id].key);   // 页面标题：点一下就地改名
+  if (pb) { nm.classList.add('renamable'); nm.title = 'Click to rename'; nm.onclick = (e) => { e.stopPropagation(); editTitle(nm, pb.b); }; }
   root.appendChild(head);
   root.appendChild(drawGraph(id, st, Math.max(440, root.clientWidth - 48)));
   const ids = subtree(id, st).map((x) => x[0]), recs = [];
@@ -256,9 +260,120 @@ function drawProjectPage(root, id, st, ix) {
   if (!recs.length) return root.appendChild(empty('No records yet.'));
   if (!shown.length) return root.appendChild(empty('Only tasks here. Press E to show them.'));
   shown.sort(pageNew ? byDateDesc : byDateAsc);
+  const list = shown.slice(0, 400), tree = treeOrder(list), byDay = pageNew ? byDateDesc : byDateAsc;
+  list.sort((a, b) => byDay(a, b) || tree.get(a)[0] - tree.get(b)[0]);   // 同一天里按 Journal 的原始顺序，父项在前
   let day = null;
-  for (const b of shown.slice(0, 400)) { if (b.date !== day) root.appendChild(el('div', 'day', day = b.date)); const r = recLine(b, ix, { path: b.own !== id }); r.firstChild.remove(); root.appendChild(r); }
+  for (const b of list) {
+    if (b.date !== day) root.appendChild(el('div', 'day', day = b.date));
+    const r = recLine(b, ix, { path: b.own !== id }), lv = tree.get(b)[1]; r.firstChild.remove();
+    if (lv) { r.classList.add('nest'); r.style.setProperty('--lv', Math.min(lv, 8)); }
+    root.appendChild(r);
+  }
   if (shown.length > 400) root.appendChild(empty(`${shown.length - 400} ${pageNew ? 'older' : 'newer'} records not shown.`));
+}
+// 项目页、概念页的标题就地改名：和在 Journal 里改声明那一行是同一件事——同样的清洗规则、同样受归档锁、Ctrl+Z 能撤销。
+// 引用都带 ID，改完各处显示自动跟上
+function editTitle(node, b) {
+  const why = lockReason(b); if (why) return toast(why);
+  editInline(node, b.text, b.type === 'concept' ? 'Concept name' : 'Project name', (v) => {
+    const old = b.text; b.text = v; commitBlock(S, b, today());
+    if (!b.text) { b.text = old; toast('That name has only symbols that can’t be used in a name. Nothing was changed'); }
+    else if (b.text !== old) { histNote('rename'); bump(S); touch(true, b.page); }
+  });
+}
+// 人名、标签页的标题改名：把所有记录里的这个标签一起换掉（已归档项目里的也换，否则同一个人会被拆成两个），一步撤销
+function editTag(node, tag) {
+  const why = lockReason({}); if (why) return toast(why);
+  const sig = tag[0];
+  editInline(node, tag.slice(1), sig === '@' ? 'Name' : 'Tag', (v) => {
+    v = v.replace(sig === '@' ? /^@+/ : /^#+/, '').replace(/^\{(.*)\}$/, '$1').trim();
+    if (!v || /[{}\n]/.test(v)) return toast('Names can’t be empty or contain { }. Nothing was changed');
+    if (sig + v === tag) return;
+    const merge = recordsByTag(S, sig + v).length > 0, r = renameTag(S, tag, v);
+    if (!r.n) return;
+    histNote('rename ' + tag); H.tag = [tag, r.to]; for (const d of r.pages) touch(true, d);
+    const L = cardList(), had = L.some((c) => c.t === 'tag' && c.a === r.to);   // 侧边卡片跟着改名
+    for (let i = L.length - 1; i >= 0; i--) if (L[i].t === 'tag' && L[i].a === tag) { if (had) L.splice(i, 1); else L[i].a = r.to; }
+    saveCfg(); viewArg = r.to;
+    toast(`${merge ? 'Merged into' : 'Renamed to'} ${r.to} in ${r.n} ${r.n === 1 ? 'place' : 'places'}`, ['Undo', () => undoStep(false)]);
+  });
+}
+// 就地改名的输入框：Enter 或点到别处确认，Esc 取消；空名不改
+function editInline(node, value, aria, save) {
+  const inp = el('input', 'title-edit'); inp.value = value; inp.spellcheck = false; inp.setAttribute('aria-label', aria);
+  let done = false;
+  const finish = (apply) => {
+    if (done) return; done = true;
+    const v = inp.value.normalize('NFC').trim();
+    if (apply && !v) toast('A name can’t be empty. Nothing was changed');
+    else if (apply && v !== value) save(v);
+    drawView();
+  };
+  inp.onkeydown = (e) => { if (e.isComposing) return; e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
+  inp.onblur = () => finish(true);
+  const cs = getComputedStyle(node); inp.style.font = cs.font; inp.style.flexBasis = cs.flexBasis;   // 字号、粗细和原来的标题一样，改名时版面不跳
+  node.replaceWith(inp); inp.focus(); inp.select();
+}
+// 项目页的记录保留 Journal 里的层级：把这些记录所在的几天各按树走一遍，记下先后顺序和缩进层数。
+// 层数 = 往上的祖先里有几个也在列表中（只算同一天的）；父项不在列表里（项目标题、别的项目、被 E 隐藏的任务）时子项往上提
+function treeOrder(list) {
+  const want = new Set(list), out = new Map(); let n = 0;
+  const go = (arr, up) => {
+    for (const b of arr) {
+      if (want.has(b)) { let lv = 0; for (const a of up) if (a.date === b.date) lv++; out.set(b, [n++, lv]); go(b.children, up.concat(b)); }
+      else go(b.children, up);
+    }
+  };
+  for (const p of new Set(list.map((b) => b.page))) go(S.pages[p] || [], []);
+  for (const b of list) if (!out.has(b)) out.set(b, [n++, 0]);   // 万一不在页面树里：排在当天最后，不缩进
+  return out;
+}
+// 概念页：名字、来源、说明（声明下的子项）、出现在哪些项目里、所有提到它的记录（按日期，保留同一天里的层级）
+function drawConceptPage(root, id, st, ix) {
+  const c = ix.C[id];
+  if (!c) return root.appendChild(empty('This concept no longer exists.'));
+  const loc = find(S, c.key), decl = loc && loc.b;
+  root.appendChild(el('div', 'crumb', 'Concept'));
+  const h1 = el('h1', 'concept-title'), nm = el('span', 'cref decl', c.name); h1.appendChild(nm);
+  if (decl) { nm.classList.add('renamable'); nm.title = 'Click to rename'; nm.onclick = (e) => { e.stopPropagation(); editTitle(nm, decl); }; }
+  const go2 = el('button', 'mini', 'Open in journal'); go2.onclick = () => go(decl ? decl.page : c.date, c.key);
+  h1.appendChild(go2); root.appendChild(h1);
+  const meta = el('div', 'concept-meta'); meta.appendChild(el('span', null, `Created ${c.date}`));
+  if (ix.P[c.origin]) { const a = el('button', 'link', projectPath(ix.P, c.origin)); a.onclick = () => show('project', c.origin); meta.append(el('span', null, ' in '), a); }
+  root.appendChild(meta);
+  // 说明：声明下面的子项，按 Journal 里的层级
+  const notes = []; const walkN = (list, lv) => { for (const b of list) { if (b.del || b.type === 'raw') { walkN(b.children, lv); continue; } if (b.type === 'ord') notes.push([b, lv]); walkN(b.children, lv + 1); } };
+  if (decl) walkN(decl.children, 0);
+  root.appendChild(el('h2', null, 'About'));
+  if (!notes.length) root.appendChild(empty('Add lines under the concept in the journal to describe it.'));
+  for (const [b, lv] of notes) { const r = recLine(b, ix, {}); r.firstChild.remove(); if (lv) { r.classList.add('nest'); r.style.setProperty('--lv', Math.min(lv, 8)); } root.appendChild(r); }
+  // 提到它的记录
+  const recs = (ix.refs.get(id) || []).map((x) => ix.byId[x]).filter((b) => b && !b.del && b.type === 'ord');
+  const pageNew = newest('conceptOrder', true), h2 = el('h2', 'rec-head', `Mentions (${recs.length})`);
+  if (recs.length > 1) h2.appendChild(sortBtn('conceptOrder', true));
+  root.appendChild(h2);
+  if (!recs.length) return root.appendChild(empty('Not mentioned yet. Type [[ in a record and pick this concept.'));
+  const where = new Map(); for (const b of recs) { const k = ix.P[b.own] ? b.own : 'INBOX'; where.set(k, (where.get(k) || 0) + 1); }
+  if (where.size > 1 || (where.size === 1 && !where.has('INBOX'))) {   // 出现在哪些项目里：按次数从多到少
+    const row = el('div', 'concept-where');
+    for (const [k, n] of [...where].sort((a, b) => b[1] - a[1])) {
+      const chip = el('button', 'cw-chip', `${k === 'INBOX' ? 'Inbox' : projectPath(ix.P, k)} · ${n}`);
+      if (k !== 'INBOX') chip.onclick = () => show('project', k); else chip.disabled = true;
+      row.appendChild(chip);
+    }
+    root.appendChild(row);
+  }
+  recs.sort(pageNew ? byDateDesc : byDateAsc);
+  const list = recs.slice(0, 400), tree = treeOrder(list), byDay = pageNew ? byDateDesc : byDateAsc;
+  list.sort((a, b) => byDay(a, b) || tree.get(a)[0] - tree.get(b)[0]);
+  let day = null;
+  for (const b of list) {
+    if (b.date !== day) root.appendChild(el('div', 'day', day = b.date));
+    const r = recLine(b, ix, { path: true }), lv = tree.get(b)[1]; r.firstChild.remove();
+    if (lv) { r.classList.add('nest'); r.style.setProperty('--lv', Math.min(lv, 8)); }
+    root.appendChild(r);
+  }
+  if (recs.length > 400) root.appendChild(empty(`${recs.length - 400} ${pageNew ? 'older' : 'newer'} mentions not shown.`));
 }
 function taskBtn(hide) {
   const g = el('button', 'icon-btn tasks');
@@ -279,7 +394,7 @@ function groupBtn(key) {
 const doingFirst = (a) => a.filter((b) => b.status === 'DOING').concat(a.filter((b) => b.status !== 'DOING'));   // 项目页、卡片里的未完成列表：眼下在做的排最前
 function drawGroups(root, list, st, ix, opt, pre = '') {   // pre：同一页里有两处分组时（DOING 栏和 TODO 栏）各记各的收起状态
   const groups = new Map(), order = [];
-  for (const b of list) { const k = ix.P[b.own] ? b.own : 'INBOX'; let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(b); }
+  for (const b of list) { const k = ix.P[b.own] || ix.C[b.own] ? b.own : 'INBOX'; let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(b); }   // 概念的说明归在概念下
   for (const t of st.tops) for (const [id] of subtree(t, st)) if (groups.has(id)) order.push(id);
   for (const k of groups.keys()) if (k !== 'INBOX' && !order.includes(k)) order.push(k);
   if (groups.has('INBOX')) order.push('INBOX');
@@ -289,6 +404,7 @@ function drawGroups(root, list, st, ix, opt, pre = '') {   // pre：同一页里
     h.appendChild(f);
     const lab = el('span', 'grp-label');
     if (k === 'INBOX') lab.appendChild(el('span', null, 'Inbox'));
+    else if (ix.C[k]) { const b = el('button', 'pj-name cref decl', ix.C[k].name); b.appendChild(el('span', 'pj-meta', ` (${items.length})`)); b.onclick = () => show('concept', k); lab.appendChild(b); }
     else {   // 上级路径浅色，末级加粗；整段可以换行，条数跟在最后一个字后面
       const parts = projectPath(ix.P, k).split(' / '), b = el('button', 'pj-name');
       if (parts.length > 1) b.appendChild(el('span', 'up', parts.slice(0, -1).join(' / ') + ' / '));
@@ -298,7 +414,7 @@ function drawGroups(root, list, st, ix, opt, pre = '') {   // pre：同一页里
     }
     if (k === 'INBOX') lab.appendChild(el('span', 'pj-meta', ` (${items.length})`));
     h.appendChild(lab);
-    if (k !== 'INBOX') h.appendChild(openBtn('Open project page', () => show('project', k), 'in'));
+    if (k !== 'INBOX') h.appendChild(ix.C[k] ? openBtn('Open concept page', () => show('concept', k), 'in') : openBtn('Open project page', () => show('project', k), 'in'));
     h.onclick = (e) => { if (e.target.closest('.pj-name,.goto')) return; if (folded) grpFold.delete(fk); else grpFold.add(fk); drawView(); };
     root.appendChild(h);
     if (!folded) for (const b of items) root.appendChild(recLine(b, ix, opt(b)));
@@ -467,6 +583,7 @@ function drawViewBody() {
   const root = $('#view'), ix = index(S), st = stats(S, today()), t = today();
   root.textContent = '';
   if (view === 'project') return drawProjectPage(root, viewArg, st, ix);
+  if (view === 'concept') return drawConceptPage(root, viewArg, st, ix);
   const h1 = el('h1', null, view === 'tag' ? viewArg : view === 'search' ? `Search: ${viewArg}` : TITLES[view]);
   root.appendChild(h1);
   if (view === 'projects' || view === 'archive') {
@@ -533,6 +650,9 @@ function drawViewBody() {
     if (keys.size) h1.appendChild(groupFoldBtn([...keys]));
   } else if (view === 'inbox') { h1.appendChild(sortBtn('inboxOrder', true)); listInto(root, st.inbox.slice().sort(newest('inboxOrder', true) ? byDateDesc : byDateAsc), ix, {}); }
   else if (view === 'tag') {
+    const tag = viewArg, nm = el('span', 'renamable', tag.slice(1));
+    root.insertBefore(el('div', 'crumb', tag[0] === '@' ? 'People' : 'Tag'), h1);
+    nm.title = 'Click to rename'; nm.onclick = (e) => { e.stopPropagation(); editTag(nm, tag); }; const w = el('span', null, tag[0]); w.appendChild(nm); h1.textContent = ''; h1.appendChild(w);   // 符号和名字包在一起，不吃标题里的间距
     const list = recordsByTag(S, viewArg).filter((b) => !b.del).sort(newest('tagOrder', true) ? byDateDesc : byDateAsc);
     h1.append(el('span', 'pj-count', `(${list.length})`), groupBtn('tagGroup'), sortBtn('tagOrder', true));
     if (!cfg.tagGroup || !list.length) return listInto(root, list, ix, { path: true });
@@ -579,10 +699,10 @@ function markCur() {   // 重画之后把焦点标回去
 const KEYS = [
   ['Move around', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J/K', 'Next · previous heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the screen'], ['Enter', 'Edit · fold heading'], ['N', 'Doing now (DOING) · back to TODO'], ['Esc', 'Leave editing · unselect']]],
   ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
-  ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+J/K', 'Move record (or drag its dot)']]],
+  ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+↑↓ J/K', 'Move record (or drag its dot)']]],
   ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
   ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['Shift+Z', 'Collapse · expand all side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
-  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DOING → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[', 'Project menu'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
+  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DOING → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[  【【', 'Projects and concepts'], ['[["', 'Concepts only'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
 function toggleHelp() {
   const d = $('#help');

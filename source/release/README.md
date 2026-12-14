@@ -34,6 +34,7 @@ In the app, go to **Settings → Change folder** and select the `demo` folder. S
 - Click the Journal date or press `D` to jump to a day. Type `/date` while editing to insert a date.
 - Every line is a record. Enter adds one, Tab and Shift+Tab change the indent. A record belongs to whatever it is indented under.
 - Type `[[` to create or reference a project. Records indented under a project belong to it; top-level records go to the Inbox.
+- Type `[["` (or `【【` with a Chinese input method) to create or link a concept: a recurring idea, meeting or document you want to collect notes on. Write what it is under its "Concept created" line; its page lists every record that mentions it.
 - Type `((` and a few words to quote another record. The quote always shows the original's current text; click it to jump there. A record that is quoted shows `↩ N` at the end of its line.
 - Wrap text in backticks for inline code: `` `git log @Tom` ``. Inside code, `@`, `#`, `((`, `[[` and `/date` are plain text.
 - Press `Y` (or the copy button next to the file name) to copy the journal page as text, ready to paste into email or chat. Fold or select first to copy only part of it.
@@ -42,6 +43,7 @@ In the app, go to **Settings → Change folder** and select the `demo` folder. S
 - Shift+click a date, project, name or tag to open it as a card on the right, so you can keep writing while you look at it.
 - Ctrl/Cmd+Enter cycles through none → TODO → WAIT → DOING → DONE. Outside the editor, press `N` on a selected record to mark it DOING. Press `N` again to return it to TODO.
 - Tag people with `@name` and categories with `#kind`. Write `@{Li Wei}` when a name contains a space. Typing `@` or `#` suggests names and tags you have already used. Click a tag to list every record that carries it.
+- Click the title of a project, concept, person or tag page to rename it. References follow automatically; renaming a person or tag rewrites it in every record (inline code is left alone), and one `Cmd+Z` undoes it.
 - Press `?` for the full list of keyboard shortcuts.
 
 Pages in the sidebar: Journal (write day by day), Projects (the lifeline of each project), Working (open DOING, TODO and WAIT items), Inbox (records not filed under a project), Archive (archived projects), Maintenance (format issues and deleted records), Settings.

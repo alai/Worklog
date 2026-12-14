@@ -1,11 +1,11 @@
-# Worklog 0.45
+# Worklog 0.46
 
 本地、纯文本的个人项目与任务日志。一个 HTML 文件，没有服务器、没有账号，数据就是你电脑上的 Markdown 文件。
 
 ## 开始使用
 
-1. [下载 Worklog-0.45.zip](https://github.com/alai/Worklog/releases/download/v0.45/Worklog-0.45.zip)，解压后用桌面版 **Chrome 或 Edge** 打开 `worklog.min.html`（Safari 和 Firefox 不支持读写本地文件夹）。
-2. 点 **Choose workspace folder**，选中这个 `Worklog-0.45` 文件夹，并允许浏览器查看和修改其中的文件。
+1. [下载 Worklog-0.46.zip](https://github.com/alai/Worklog/releases/download/v0.46/Worklog-0.46.zip)，解压后用桌面版 **Chrome 或 Edge** 打开 `worklog.min.html`（Safari 和 Firefox 不支持读写本地文件夹）。
+2. 点 **Choose workspace folder**，选中这个 `Worklog-0.46` 文件夹，并允许浏览器查看和修改其中的文件。
 3. 开始写。应用第一次使用时会自动建好 `data/` 文件夹，每天的记录保存为其中的一个文件，如 `data/2026-11-15.md`。
 
 以后再打开 Worklog，如果浏览器提示重新授权，点击 **Reopen**。
@@ -25,13 +25,14 @@ Worklog 默认使用 **Original**。可以从[主题画廊](https://github.com/a
 ## 先看看演示数据
 
 `demo/` 里有一份 60 天的示例（内容为英文），包含若干项目、分支、待办和等待事项。
-打开应用后进入 **Settings → Change folder**，选 `demo` 文件夹。看完再用同样的方式选回 `Worklog-0.45`。
+打开应用后进入 **Settings → Change folder**，选 `demo` 文件夹。看完再用同样的方式选回 `Worklog-0.46`。
 
 ## 基本用法
 
 - 点击 Journal 的日期或按 `D` 跳到指定日期。编辑时输入 `/date` 可插入日期。
 - 每一行是一条记录。回车新建，Tab / Shift+Tab 调整缩进，缩进在谁下面就属于谁。
 - 输入 `[[` 创建或引用项目；记录缩进在项目下面就归入该项目，顶层记录进入 Inbox。
+- 输入 `[["`（中文输入法下也可以连打 `【【`）创建或引用概念：反复出现、想把相关记录收拢到一起的想法、会议或文档。在它的 "Concept created" 那行下面写说明；概念页会列出所有提到它的记录。
 - 输入 `((` 加几个关键词即可引用另一条记录。引用处总是显示原记录的当前文字，点击跳转到原处；被引用的记录行尾会显示 `↩ N`。
 - 用反引号把文字包起来就是行内代码：`` `git log @Tom` ``。代码里的 `@`、`#`、`((`、`[[` 和 `/date` 都只是文字。
 - 按 `Y`（或文件名旁的复制按钮）把当前 Journal 页复制为文本，可直接贴进邮件或聊天。先折叠或选中某条，就只复制一部分。
@@ -40,6 +41,7 @@ Worklog 默认使用 **Original**。可以从[主题画廊](https://github.com/a
 - Shift+点击日期、项目、人名或标签，会在右侧打开一张卡片，可以边看边写。
 - Ctrl/Cmd+Enter 按无状态 → TODO → WAIT → DOING → DONE 的顺序切换。退出编辑后，选中记录按 `N` 标记为 DOING，再按一次回到 TODO。
 - 用 `@名字` 标记人，`#类型` 标记类别；名字里有空格时写成 `@{Li Wei}`。输入 `@` 或 `#` 时会提示已经用过的名字和标签。点击标签可以列出全部相关记录。
+- 点击项目、概念、人名或标签页的标题即可改名。引用会自动跟上；人名和标签改名会改写所有记录里的写法（行内代码不动），按一次 `Cmd+Z` 就能撤销。
 - 按 `?` 查看全部键盘快捷键。
 
 侧栏各页：Journal（按天书写）、Projects（项目生命线）、Working（未完成的 DOING、TODO 和 WAIT）、Inbox（未归入项目的记录）、Archive（已归档项目）、Maintenance（格式问题和已删除记录）、Settings。
@@ -72,7 +74,7 @@ Worklog 默认使用 **Original**。可以从[主题画廊](https://github.com/a
 
 构建需要 Node 22 或以上。在 `source/` 中执行 `npm ci` 安装锁定版本的工具，再执行 `npm run build`，即可在 `source/dist/` 生成两版 HTML。运行应用本身不需要 Node 或这些依赖。
 
-`npm test` 会构建并检查两版产物，包括隔离数据上的读写、序列化、撤销/重做及备份恢复；浏览器测试需要 Chrome、Edge 或 Playwright Chromium。`npm run package -- 0.45 <输出目录>` 会先构建并通过全部检查，再生成含两版 HTML 和源码的发布包；不会上传到 GitHub。
+`npm test` 会构建并检查两版产物，包括隔离数据上的读写、序列化、撤销/重做及备份恢复；浏览器测试需要 Chrome、Edge 或 Playwright Chromium。`npm run package -- 0.46 <输出目录>` 会先构建并通过全部检查，再生成含两版 HTML 和源码的发布包；不会上传到 GitHub。
 
 ## 许可证
 

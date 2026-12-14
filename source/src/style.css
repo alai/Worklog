@@ -262,6 +262,7 @@ footer{display:flex;gap:12px;padding:3px 16px;border-top:1px solid var(--line);f
 .row.raw .view{font-family:var(--mono);font-size:13px;color:var(--muted);cursor:default}
 .bullet{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;margin-top:9px}
 .bullet.square{border-radius:2px;background:var(--ink)}
+.bullet.diamond{border-radius:1px;background:var(--ink);transform:rotate(45deg) scale(.85)}   /* 概念声明：和项目的方块一样用 ink，靠形状区分 */
 .bullet.grip{position:relative;cursor:grab}
 .row{position:relative}
 .jchev{position:absolute;left:-14px;top:7px;width:16px;height:16px;padding:2px;border:0;border-radius:4px;background:none;color:var(--faint);cursor:pointer;opacity:0;transition:transform .12s}
@@ -294,13 +295,27 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 /* block 引用：带引号的原文，下方虚线提示可点；原记录删除后加删除线 */
 .url{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}.url:hover{text-decoration:underline}   /* 网址和 [文字](网址)：新标签页打开 */
 del{color:var(--muted);text-decoration-color:var(--faint)}
+/* 概念：和引用段落共用一套样式（见下方 .qref），只是没有引号；悬停时虚线变实线，和引用段落区分开。只用通用颜色，主题不用另外适配 */
+.cgo{color:var(--faint);font-size:12px;cursor:pointer;padding:0 4px;border-radius:4px}.cgo:hover{color:var(--accent);background:var(--soft)}
+.concept-title{display:flex;align-items:center;gap:12px}
+.concept-meta{font-size:12px;color:var(--faint);margin:-6px 0 10px}
+.concept-meta .link{font-size:12px}
+.concept-where{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px 6px}
+.cw-chip{font-size:12px;color:var(--ink2);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:1px 10px}
+.cw-chip:hover:not(:disabled){border-color:var(--line2);color:var(--ink)}
+.cw-chip:disabled{cursor:default}
 .dref{color:var(--person);font-weight:var(--tagw);cursor:pointer}   /* 和 @人名完全同一套颜色：跟着 Full / Soft / Mono 和调色板走；不加下划线，不抢注意力 */
 #mentions{margin:28px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 #mentions .men-head{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
-.qref{color:var(--ink);border-bottom:1px dotted var(--line2);cursor:pointer}
+.qref,.cref{color:var(--ink);border-bottom:1px dotted var(--line2);cursor:pointer}
 .qref:hover{border-bottom-color:var(--accent)}
+.cref:hover{border-bottom:1px solid var(--accent)}
 .qref.del{text-decoration:line-through;color:var(--faint)}
-.qref.missing{color:var(--faint);font-style:italic;cursor:default}
+.qref.missing,.cref.missing{color:var(--faint);font-style:italic;cursor:default}
+.cref.missing{cursor:help}
+.cref.decl,.cref.decl:hover{border-bottom:0}
+.renamable{cursor:text;border-radius:4px}.renamable:hover,.pj-name.renamable:hover{background:var(--soft);text-decoration:none}   /* 页面标题：点一下改名 */
+.title-edit{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:0 4px;margin:-1px -5px;field-sizing:content;min-width:6em;max-width:100%;outline:none}.title-edit:focus{border-color:var(--accent)}.cref.decl:not(button){cursor:inherit}   /* 概念本体（声明行、概念页标题、分组名）：只加粗，不画虚线，免得像能跳转 */
 /* 反向链接：行尾一个浅色的 ↩ N */
 .bl{flex:none;font-size:11px;color:var(--faint);margin-top:5px;padding:0 5px;border:0;border-radius:5px;background:transparent;cursor:pointer;font-variant-numeric:tabular-nums}
 .bl:hover{background:var(--line);color:var(--ink)}
@@ -352,7 +367,9 @@ del{color:var(--muted);text-decoration-color:var(--faint)}
 .rec-hidden{font-weight:400;color:var(--faint)}
 .empty{color:var(--faint);font-size:13px;margin:4px 0}
 .rec{position:relative;display:flex;align-items:baseline;gap:0 10px;padding:2px 32px 2px 6px;border-radius:6px;cursor:pointer}
-.rec{content-visibility:auto;contain-intrinsic-size:auto 28px}   /* 长列表里屏幕外的行先不排版：几百行的标签页、Working 页切换快一倍 */
+.rec{content-visibility:auto;contain-intrinsic-size:auto 28px}
+.rec.nest{padding-left:calc(6px + var(--lv) * 20px)}   /* 项目页记录的层级：每层缩进 20px，和 Journal 一样画一道细竖线 */
+.rec.nest::before{content:"";position:absolute;left:12px;top:0;bottom:0;width:calc(var(--lv) * 20px);background:repeating-linear-gradient(to right,var(--line) 0 1px,transparent 1px 20px);pointer-events:none}   /* 长列表里屏幕外的行先不排版：几百行的标签页、Working 页切换快一倍 */
 .rec:hover,.rec.cur,.row.cur,.pj-head.cur,.grp-head.cur{background:var(--soft)}
 .pj-head.cur .fold,.grp-head.cur .fold{background:var(--line);color:var(--ink)}
 .row.cur.editing,.rec.cur.editing{background:var(--edit)}

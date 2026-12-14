@@ -9,7 +9,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.45';
+const APP_VERSION = '0.46';
 // cfg.theme keeps the existing light/dark/system setting. Design is independent.
 const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
 const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
@@ -103,9 +103,9 @@ function histCommit() {
     if (now !== was) { pages.set(d, { before: was, after: now }); H.shadow.set(d, now); }
   }
   H.pend.clear();
-  const label = H.label || 'edit', offer = H.offer; H.label = H.offer = null;
+  const label = H.label || 'edit', offer = H.offer, tag = H.tag; H.label = H.offer = H.tag = null;
   if (!pages.size) return;
-  H.undo.push({ label, pages }); if (H.undo.length > H.MAX) H.undo.shift(); H.redo.length = 0;
+  H.undo.push(tag ? { label, pages, tag } : { label, pages }); if (H.undo.length > H.MAX) H.undo.shift(); H.redo.length = 0;
   if (offer) toast(offer, ['Undo', () => undoStep(false)]);
 }
 function histForget(date, text) {   // 磁盘上的版本被重新读入：以它为准，涉及这一页的历史作废
@@ -118,12 +118,16 @@ function undoStep(redo) {
   const from = redo ? H.redo : H.undo, st = from.pop();
   if (!st) return toast(redo ? 'Nothing to redo' : 'Nothing to undo');
   H.busy = true; let focus = null;
+  // 先把各页改动前有哪些 ID 都记下来，再统一装回：边装边序列化的话，每装一页索引就失效一次，一步涉及上千页（标签改名）时要重建上千次
+  const ids = new RegExp(`\\(\\(${ID_RE}\\)\\)`, 'g'), was = new Map();
+  for (const [d] of st.pages) was.set(d, new Set(serializePage(S, d).match(ids) || []));
   for (const [d, v] of st.pages) {
-    const text = redo ? v.after : v.before, had = new Set(serializePage(S, d).match(new RegExp(`\\(\\(${ID_RE}\\)\\)`, 'g')) || []);
+    const text = redo ? v.after : v.before, had = was.get(d);
     loadPage(S, d, text, today()); H.shadow.set(d, text); dirty.add(d);
     if (!focus) walk(S.pages[d] || [], (b) => { if (!focus && b.id && !had.has(`((${b.id}))`) && b.type !== 'raw') focus = { d, key: b.key }; });   // 回来的那条：选中它
   }
   settle(S, today()); bump(S); H.busy = false;
+  if (st.tag && view === 'tag' && viewArg === st.tag[redo ? 0 : 1]) viewArg = st.tag[redo ? 1 : 0];   // 标签改名的撤销 / 重做：标签页跟着回到对应的名字
   (redo ? H.undo : H.redo).push(st);
   clearTimeout(saveTimer); flush(); updateIssues();
   const d = focus ? focus.d : [...st.pages.keys()][0];
@@ -140,7 +144,7 @@ async function reloadPage(date) {
 
 // ---- 正文渲染 ----
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\*~_])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))`, 'g');
+const TOKEN = new RegExp(`(\\\\[@#\\[(^\\\\*~_])|\\[\\[PJ\\/([^\\]|\\[]+)\\|(${ID_RE})\\]\\]|\\(\\((${ID_RE})\\)\\)|((?<![A-Za-z0-9])@(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*))|((?<![A-Za-z0-9])#(?:\\{[^}\\n]+\\}|[A-Za-z][A-Za-z0-9_-]*))|((?<![A-Za-z0-9-])(?:\\[\\[)?\\d{4}-\\d{2}-\\d{2}(?:\\]\\])?(?![A-Za-z0-9-]))|\\[\\["([^"\\[\\]|\\n]+)"\\|(${ID_RE})\\]\\]|\\[\\[["“]([^"“”\\[\\]|\\n]+)["”]\\]\\]`, 'g');   // 最后两组：概念 [["名字"|ID]]、还没对上概念的 [["名字"]]
 // 行内代码原样显示，里面的标签、引用都不解析；链接同样不解析，粗体、删除线、斜体可以包住它们
 const MD_TAG = { b: 'strong', s: 'del', i: 'em' }, MD_MARK = { b: '**', s: '~~', i: '__' };
 function urlShort(u) { const s = u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return s.length > 48 ? s.slice(0, 46) + '…' : s; }   // 光秃秃的网址显示时去掉协议，太长截断；完整网址在悬停提示里
@@ -161,6 +165,8 @@ function richPart(line, P, byId) {
     else if (m[5]) out += `<span class="person">${esc(m[5].replace(/[{}]/g, ''))}</span>`;   // 花括号只是文件里的写法，显示时去掉
     else if (m[6]) out += `<span class="kind">${esc(m[6].replace(/[{}]/g, ''))}</span>`;
     else if (m[7]) { const d = m[7].replace(/[[\]]/g, ''); out += validDate(d) ? `<span class="dref" data-day="${d}">${d}</span>` : esc(m[7]); }   // 日期：点击去那天的 Journal
+    else if (m[9]) { const c = index(S).C[m[9]]; out += c ? `<span class="cref" data-cn="${m[9]}" title="Concept (click to open)">${esc(c.name)}</span>` : `<span class="cref missing" title="This concept no longer exists">${esc(m[8])}</span>`; }   // 概念：显示当前的名字，不带引号
+    else if (m[10]) out += `<span class="cref missing" title="Not a concept yet: pick it from the [[ menu to create or link it">${esc(m[10])}</span>`;
   }
   return out + esc(line.slice(i));
 }
@@ -174,8 +180,9 @@ function exportLine(line, roam, ix, html) {
   return mdWalk(line, { text, code: (c) => c, link: (u, l) => (l == null ? u : roam ? `[${l}](${u})` : `${l} (${u})`), em: (k, x) => (roam ? MD_MARK[k] + x + MD_MARK[k] : x) });
 }
 function exportText(t, roam, ix) {
-  return (t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day) => {
+  return (t.replace(TOKEN, (all, esc1, pjName, pj, rec, person, kind, day, cName, cId, cPend) => {
     if (esc1) return esc1.slice(1);
+    if (cId || cPend) { const c = cId && ix.C[cId], n = c ? c.name : cName || cPend; return roam ? `[[${n}]]` : n; }   // 概念：Roam 里就是页面链接
     if (day) { const d = day.replace(/[[\]]/g, ''); return validDate(d) ? (roam ? roamDate(d) : d) : day; }
     if (pj) { const path = ix.P[pj] ? projectPath(ix.P, pj) : pjName; return roam ? `[[${path.split(' / ').join('/')}]]` : path; }
     if (rec) return ix.byId[rec] ? '“' + refText(ix.byId[rec]) + '”' : '“unknown record”';
@@ -194,6 +201,7 @@ function exportJournal(roam) {
       n++;
       let first, rest = [], strong = false, hlines = null, lines0 = '';
       if (b.type === 'head') { const path = ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'); first = roam ? `[[${path.split(' / ').join('/')}]]` : path; strong = true; }
+      else if (b.type === 'concept') { first = (roam ? `[[${b.text}]]` : b.text) + ' (new concept)'; strong = true; }
       else if (b.type === 'proj' || b.type === 'branch') { const path = b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text; first = (roam ? `[[${path.split(' / ').join('/')}]]` : path) + (b.type === 'proj' ? ' (new project)' : ' (new branch)'); strong = true; }
       else {
         const src = b.text.split('\n'), lines = src.map((l) => exportLine(l, roam, ix));
@@ -235,9 +243,10 @@ function refText(b, depth = 0) {
   return mdWalk(b.text.split('\n')[0], { link: (u, l) => (l == null ? u : l), em: (k, x) => x, code: (c) => c.slice(1, -1), text: (t) => t
     .replace(new RegExp(`\\(\\((${ID_RE})\\)\\)`, 'g'), (all, id) => (depth < 1 && ix.byId[id] ? '“' + refText(ix.byId[id], depth + 1) + '”' : '…'))
     .replace(new RegExp(`\\[\\[PJ\\/([^\\]|\\[]+)\\|${ID_RE}\\]\\]`, 'g'), '$1')
+    .replace(new RegExp(`\\[\\["([^"\\[\\]|\\n]+)"\\|(${ID_RE})\\]\\]`, 'g'), (all, n, id) => (ix.C[id] ? ix.C[id].name : n)).replace(/\[\[["“]([^"“”\[\]|\n]+)["”]\]\]/g, '$1')
     .replace(/([@#])\{([^}\n]+)\}/g, '$1$2').replace(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g, '$1').replace(/\\([@#[(^\\*~_])/g, '$1') });   // 引文是纯文字：代码段只去掉反引号
 }
-function refWhere(b) { const P = index(S).P; return b.own && b.own !== 'INBOX' && P[b.own] ? projectPath(P, b.own) : 'Inbox'; }
+function refWhere(b) { const { P, C } = index(S); return b.own && b.own !== 'INBOX' && P[b.own] ? projectPath(P, b.own) : C[b.own] ? 'Concept ' + C[b.own].name : 'Inbox'; }
 // 正文里的 ((ID)) 显示成带引号的原文；悬停看日期和所属项目，点击跳回原记录
 function refQuote(id, byId) {
   const r = byId[id];
@@ -336,15 +345,16 @@ function render(focusKey, pos) {
 function fillView(view, b, ix) {
   if (b.type === 'raw') view.textContent = b.text;
   else if (b.type === 'head') view.innerHTML = `<strong class="pjlink" data-pj="${b.proj}">${esc(ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'))}</strong>`;
+  else if (b.type === 'concept') view.innerHTML = `<strong class="cref decl">${esc(b.text)}</strong>` + (b.id ? ` <span class="cgo" data-cn="${b.id}" title="Open concept page">↗</span>` : '');   // 点名字是改名，点箭头去概念页
   else if (b.type !== 'ord') view.innerHTML = `<strong>${esc(b.text)}</strong>`;
-  else if (!hasContent(b)) view.innerHTML = '<span class="ph">Type here. [[ for projects.</span>';
+  else if (!hasContent(b)) view.innerHTML = '<span class="ph">Type here. [[ for projects and concepts.</span>';
   else view.innerHTML = b.text.split('\n').map((l, i) => `<div class="${i ? 'cont' : ''}">${richLine(l, ix.P, ix.byId) || '&nbsp;'}</div>`).join('');
 }
 
 function drawRow(b, parent, ix) {
   const P = ix.P, locked = readOnly || lockedBlock(b, ix.st || (ix.st = stats(S, today())));
   const row = el('div', 'row' + (b.del ? ' deleted' : '') + (b.type === 'raw' ? ' raw' : b.type !== 'ord' ? ' decl' : ''));
-  const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : ''));
+  const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : b.type === 'concept' ? ' diamond' : ''));
   row.appendChild(bul);
   if (!locked && !b.del) dragBullet(bul, b);
   if (b.children.length) {   // 有子项的块可以折叠：箭头平时悬停才出现，折叠后一直显示
@@ -367,7 +377,7 @@ function drawRow(b, parent, ix) {
   if (b.type !== 'raw') {
     const ta = el('textarea'); ta.rows = 1; ta.spellcheck = false;
     ta.value = b.type === 'head' ? (P[b.proj] ? projectPath(P, b.proj) : (b.label || 'unknown project')) : b.text;
-    ta.setAttribute('aria-label', b.type === 'head' ? 'Project heading' : b.type !== 'ord' ? 'Project name' : 'Record');
+    ta.setAttribute('aria-label', b.type === 'head' ? 'Project heading' : b.type === 'concept' ? 'Concept name' : b.type !== 'ord' ? 'Project name' : 'Record');
     if (locked || b.del || b.dup || b.type === 'head') ta.readOnly = true;
     view.onclick = (e) => { if (jump(e)) return; focusBlock(b.key, b.text.length); };
     ta.onfocus = () => {
@@ -384,23 +394,24 @@ function drawRow(b, parent, ix) {
   if (row._more) row.appendChild(row._more);
 
   if (b.type === 'proj') bul.title = `Project, created ${b.date}`;
+  if (b.type === 'concept') bul.title = `Concept, created ${b.date}`;
   if (b.type === 'head') bul.title = 'Project heading';
   if (b.type === 'branch') {
     const pname = P[b.owner] ? P[b.owner].name : 'unknown';
     bul.title = `Branch of ${pname}, created ${b.date}`;
-    if (ownerAt(S, b.key) !== b.owner) row.appendChild(el('span', 'tag line', 'of ' + pname));
+    if (ownerAt(S, b.key, b.page || cur) !== b.owner) row.appendChild(el('span', 'tag line', 'of ' + pname));
   }
   if (b.type === 'raw') row.appendChild(el('span', 'tag warn', b.err ? 'unparsed record' : 'unrecognized line'));
   if (b.dup) row.appendChild(el('span', 'tag err', 'duplicate ID'));
   if (b.conflict && !readOnly) {
     row.appendChild(el('span', 'tag warn', 'owner conflict'));
-    const now = ownerAt(S, b.key), name = (id) => id === 'INBOX' ? 'Inbox' : (P[id] ? P[id].name : id);
+    const now = ownerAt(S, b.key, b.page || cur), name = (id) => id === 'INBOX' ? 'Inbox' : (P[id] ? P[id].name : id);
     const a = el('button', 'mini', 'Keep ' + name(now)); a.onclick = () => resolve(b, false); row.appendChild(a);
     if (P[b.conflict]) { const c = el('button', 'mini', 'Move to ' + name(b.conflict)); c.onclick = () => resolve(b, true); row.appendChild(c); }
   }
   const lone = b.type === 'ord' && !b.status && !b.del ? b.text.trim().match(/^\[\[(?:PJ\/)?([^\[\]|]+)\]\]$/) : null;
   if (lone && !/^\d{4}-\d{2}-\d{2}$/.test(lone[1]) && !readOnly) {
-    const own = ownerAt(S, b.key), name = lone[1].trim();
+    const own = ownerAt(S, b.key, b.page || cur), name = lone[1].trim();
     row.appendChild(el('span', 'muted', 'no such project'));
     const make = (label, kind, ctx) => { const x = el('button', 'mini', label); x.onclick = () => { b.text = ''; createProject(S, b.key, name, kind, ctx); touch(true); render(b.key, 0); }; row.appendChild(x); };
     if (own !== 'INBOX' && P[own]) make('New branch of ' + P[own].name, 'branch', own);
@@ -589,6 +600,11 @@ function hop(b, dir) {
 // ---- [[ 项目补全 ----
 // 输入 [[ 自动补上 ]]，光标留在中间；紧接着手敲 ] 只是越过已有的 ]，删掉 [[ 时连同补上的 ]] 一起删
 function pairBrackets(ta, e) {
+  if (e && e.inputType === 'insertText' && e.data && e.data[0] === '【' && !e.isComposing) {   // 中文输入法：连打 【【 等同于 [[；输入法自动补上的 】】 一并换掉
+    const p = ta.selectionStart, v = ta.value, after = v.slice(p).startsWith('】】') ? 2 : 0;
+    if (p === ta.selectionEnd && v.slice(p - 2, p) === '【【' && !inCode(v.slice(0, p))) { ta.value = v.slice(0, p - 2) + '[[]]' + v.slice(p + after); ta.setSelectionRange(p, p); }
+    return;
+  }
   if (!e || e.inputType !== 'insertText' || e.data !== '[' || e.isComposing) return;
   const p = ta.selectionStart, v = ta.value;
   if (p !== ta.selectionEnd || v.slice(p - 2, p) !== '[[' || v[p - 3] === '[' || v.slice(p, p + 2) === ']]' || inCode(v.slice(0, p))) return;
@@ -619,20 +635,25 @@ function checkAc(b, ta) {
   const m = b.type === 'ord' && !inCode(upto) ? upto.match(/\[\[([^\[\]\n|`]*)(?:\]\])?$/) : null;
   if (!m) return closeAc();
   const start = upto.length - m[0].length, atStart = upto.slice(0, start).trim() === '';
-  const q = m[1].replace(/^PJ\//, '').trim(), P = projects(S), nq = normName(q), items = [];
+  // 开头有引号：只找概念（[["Bi…）；没有引号：项目在前，概念在后
+  // 收尾的引号不管打成 " ” ’ ' 哪一种都只是收尾符号（中文输入法常把它换成单引号）；名字中间的撇号照旧保留
+  const cOnly = /^\s*["“‘]/.test(m[1]), q = m[1].replace(/^PJ\//, '').replace(/^\s*["“‘]/, '').replace(/["”’']\s*$/, '').trim(), P = projects(S), nq = normName(q), items = [];
   const exact = Object.values(P).some((p) => normName(p.name) === nq);
-  const own = ownerAt(S, b.key), ctx = own !== 'INBOX' ? own : null;
-  const restEmpty = (ta.value.slice(0, start) + ta.value.slice(ta.selectionStart)).replace(/^\]\]/, '').trim() === '';
-  for (const p of Object.values(P)) {
+  const own = ownerAt(S, b.key, b.page || cur), ctx = own !== 'INBOX' ? own : null;
+  const restEmpty = (ta.value.slice(0, start) + ta.value.slice(ta.selectionStart).replace(/^\s*["”’]?/, '')).replace(/^\]\]/, '').trim() === '';   // 输入法自动补上的右引号不算别的文字
+  for (const p of cOnly ? [] : Object.values(P)) {
     const n = normName(p.name);
     if (p.life || (nq && !n.includes(nq) && !nq.includes(n))) continue;
     const act = !atStart ? 'ref' : restEmpty ? 'head' : 'wrap';
     items.push({ act, id: p.id, title: projectPath(P, p.id), sub: { ref: 'Insert reference', head: 'Use as project heading', wrap: 'Move this block into the project' }[act] });
   }
-  if (q && !exact && atStart) {
+  if (q && !exact && atStart && !cOnly) {
     if (ctx && P[ctx]) items.push({ act: 'branch', ctx, name: q, title: `New branch of ${P[ctx].name}`, sub: `“${q}”`, create: true });
     items.push({ act: 'proj', name: q, title: 'New project', sub: `“${q}”`, create: true });
   }
+  const C = index(S).C, cs = Object.values(C).filter((c) => !nq || normName(c.name).includes(nq)).sort((a, b) => a.name.localeCompare(b.name));
+  for (const c of cs.slice(0, 12)) items.push({ act: 'cref', id: c.id, title: c.name, sub: 'Concept', tip: `Insert a link to the concept, created ${c.date}` });
+  if (q && !Object.values(C).some((c) => normName(c.name) === nq) && (cOnly || items.length)) items.push({ act: 'concept', name: q.replace(/[|\[\]"“”]/g, ''), title: 'New concept', sub: `“${q}”`, create: true, whole: atStart && restEmpty && !b.status });   // whole：这条记录里只有它，就把这一行本身变成声明
   if (!items.length) return closeAc();
   ac = { key: b.key, start, items, sel: 0 };
   drawAc(ta);
@@ -674,9 +695,18 @@ function handleAcKey(e, b, ta) {
 }
 function applyAc(ta) {
   const it = ac.items[ac.sel], { b } = find(S, ac.key), end = ta.selectionStart, P = projects(S);
-  const head = b.text.slice(0, ac.start), tail = b.text.slice(end).replace(/^\]\]/, '');
+  const head = b.text.slice(0, ac.start), tail = b.text.slice(end).replace(/^["”’]?\]\]/, '');   // 补上的 ]]（连同输入法自动补的右引号）一起去掉
   let pos = head.length;
   if (it.act === 'ref') { const ins = `[[PJ/${P[it.id].name}|${it.id}]] `; b.text = head + ins + tail; pos += ins.length; bump(S); }
+  else if (it.act === 'concept' && it.whole) {   // 整条记录只有这个概念：这一行本身变成声明，光标到它下面新开的一行写说明
+    b.type = 'concept'; b.text = it.name.normalize('NFC').trim(); b.status = null; if (!b.id) b.id = newId(S); bump(S);
+    const nb = newAfter(S, b.key); touch(true); return render(nb.key, 0);
+  }
+  else if (it.act === 'cref' || it.act === 'concept') {   // 概念：新建时声明写在这一页顶层末尾，正文里插入链接
+    const c = it.act === 'concept' ? createConcept(S, b.page || cur, it.name) : null, id = c ? c.id : it.id, name = c ? c.text : index(S).C[id].name;
+    const ins = `[["${name}"|${id}]] `; b.text = head + ins + tail.replace(/^["”’]\]?\]?/, ''); pos += ins.length; bump(S);
+    if (c) toast(`New concept “${name}” added at the end of ${b.page || cur}`);
+  }
   else {
     b.text = (head + tail).replace(/^\s+/, ''); pos = 0;
     if (it.act === 'head') { b.type = 'head'; b.proj = it.id; b.text = ''; b.status = null; bump(S); const nb = newAfter(S, b.key); touch(true); return render(nb.key, 0); }

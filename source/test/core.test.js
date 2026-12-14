@@ -285,3 +285,72 @@ console.log('ALL OK');
   b.status = 'WAIT'; C.toggleDoing(S, b.key, T); assert.deepStrictEqual([b.status, b.statusDate], ['DOING', T]);
   console.log('DOING OK');
 }
+
+// ---- 概念：[["名字"|ID]]；声明 [["名字"]] Concept created. ----
+{
+  const C = require('../src/core.js'), S = C.newState(), T = '2026-12-14';
+  C.loadPage(S, T, `<!-- worklog-schema: 0.3 -->
+- ${T} [[PJ/Alpha]] Project created. ((pjAlpha001))
+  - ${T} [["Bi-weekly Tony"]] Concept created. ((cnTony0001)) ^pj((pjAlpha001)) ^pr((pjAlpha001))
+    - ${T} note under the concept stays in Alpha ((rec0000001)) ^pj((pjAlpha001)) ^pr((cnTony0001))
+  - ${T} prepare [["Bi-weekly Tony"|cnTony0001]] agenda ((rec0000002)) ^pj((pjAlpha001)) ^pr((pjAlpha001))
+- ${T} [["Rick's Dashboard"]] Concept created. ((cnRick0001)) ^pj(INBOX)
+  - ${T} what the dashboard is for ((rec0000003)) ^pj((cnRick0001)) ^pr((cnRick0001))
+- handwritten [[“Rick's dashboard”]] and [["Unknown thing"]] and [[Alpha]]
+`, T);
+  C.settle(S, T);
+  const ix = C.index(S);
+  assert.deepStrictEqual(Object.values(ix.C).map((c) => [c.id, c.name, c.origin]), [['cnTony0001', 'Bi-weekly Tony', 'pjAlpha001'], ['cnRick0001', "Rick's Dashboard", 'INBOX']]);
+  assert.deepStrictEqual([ix.byId.rec0000001.own, ix.byId.rec0000003.own], ['pjAlpha001', 'cnRick0001']);   // 概念的说明：在项目里归项目，在顶层归概念
+  const st = C.stats(S, T); assert(!st.inbox.some((b) => b.id === 'rec0000003'), 'concept notes stay out of the Inbox');
+  assert.deepStrictEqual(ix.refs.get('cnTony0001'), ['rec0000002']);
+  const hw = S.pages[T].find((b) => b.text.startsWith('handwritten')).text;   // 手写的：弯引号、大小写不同也能认出已有概念；不认识的保持未解析；不带引号的照旧是项目
+  assert.strictEqual(hw, `handwritten [["Rick's Dashboard"|cnRick0001]] and [["Unknown thing"]] and [[PJ/Alpha|pjAlpha001]]`);
+  const out = C.serializePage(S, T);
+  assert(out.includes(`- ${T} [["Bi-weekly Tony"]] Concept created. ((cnTony0001)) ^pj((pjAlpha001)) ^pr((pjAlpha001))`), out);
+  assert(out.includes(`- ${T} [["Rick's Dashboard"]] Concept created. ((cnRick0001)) ^pj(INBOX)`));
+  assert(out.includes(`  - ${T} what the dashboard is for ((rec0000003)) ^pj((cnRick0001)) ^pr((cnRick0001))`));
+  assert(!S.diags.some((d) => /conflict/i.test(d.msg)), JSON.stringify(S.diags));
+  const S2 = C.newState(); C.loadPage(S2, T, out, T); C.settle(S2, T);   // 写出去再读回来一模一样
+  assert.strictEqual(C.serializePage(S2, T), out);
+  const d = C.createConcept(S, T, 'New "Idea" [x]'); assert.strictEqual(d.text, 'New Idea x'); assert(C.index(S).C[d.id]);
+  C.createConcept(S, T, 'bi-weekly tony'); C.settle(S, T); assert(S.diags.some((x) => /same name/.test(x.msg)));
+  console.log('concepts OK');
+}
+{
+  const C = require('../src/core.js'), S = C.newState(), T = '2026-12-14', U = '2026-12-15';
+  C.loadPage(S, T, `<!-- worklog-schema: 0.3 -->
+- ${T} ask @Rick and @{Rick} about #idea, not @Ricky or \\@Rick ((rec0000001)) ^pj(INBOX)
+- ${T} code \`@Rick\` stays, link [x](https://a.b/@Rick) stays, @Rick. ends a sentence ((rec0000002)) ^pj(INBOX)
+`, T);
+  C.loadPage(S, U, `<!-- worklog-schema: 0.3 -->
+- ${U} @rick is someone else ((rec0000003)) ^pj(INBOX)
+`, U);
+  let r = C.renameTag(S, '@Rick', 'Rick Smith');
+  assert.deepStrictEqual([r.to, r.n, r.pages], ['@Rick Smith', 3, [T]]);
+  assert.strictEqual(S.pages[T][0].text, 'ask @{Rick Smith} and @{Rick Smith} about #idea, not @Ricky or \\@Rick');
+  assert.strictEqual(S.pages[T][1].text, 'code `@Rick` stays, link [x](https://a.b/@Rick) stays, @{Rick Smith}. ends a sentence');
+  assert.strictEqual(S.pages[U][0].text, '@rick is someone else');
+  assert.strictEqual(C.recordsByTag(S, '@Rick').length, 0); assert.strictEqual(C.recordsByTag(S, '@Rick Smith').length, 2);
+  r = C.renameTag(S, '@rick', 'Rick.Smith'); assert.strictEqual(S.pages[U][0].text, '@Rick.Smith is someone else');
+  r = C.renameTag(S, '#idea', 'ideas'); assert.strictEqual(r.n, 1); assert(/about #ideas,/.test(S.pages[T][0].text));
+  assert.ok(C.serializePage(S, T).includes('@{Rick Smith}'));
+  console.log('tag rename OK');
+}
+{ // 改名（项目、概念、人名、标签）都不碰行内代码里的文字
+  const C = require('../src/core.js'), S = C.newState(), T = '2026-12-14';
+  C.loadPage(S, T, `<!-- worklog-schema: 0.3 -->
+  - ${T} [[PJ/Alpha]] Project created. ((pjAlpha001))
+    - ${T} [["Rick's Dashboard"]] Concept created. ((cnRick0001)) ^pj((pjAlpha001)) ^pr((pjAlpha001))
+    - ${T} code \`[[PJ/Alpha|pjAlpha001]] [["Rick's Dashboard"|cnRick0001]] @Rick #idea [[Alpha]]\` vs [[PJ/Alpha|pjAlpha001]] [["Rick's Dashboard"|cnRick0001]] @Rick #idea ((rec0000001)) ^pj((pjAlpha001)) ^pr((pjAlpha001))
+  `, T);
+  const before = C.serializePage(S, T).split('\n').find((l) => l.includes('code'));
+  const code = (s) => s.match(/`[^`]*`/)[0];
+  const P = S.pages[T][0]; P.text = 'Alpha Two'; C.commitBlock(S, P, T);
+  const K = P.children[0]; K.text = 'Rick Board'; C.commitBlock(S, K, T);
+  C.renameTag(S, '@Rick', 'Rick Smith'); C.renameTag(S, '#idea', 'ideas');
+  const R = P.children[1]; R.text = R.text + ' edited'; C.commitBlock(S, R, T);   // 再编辑一次这条记录，走一遍正文规范化
+  const after = C.serializePage(S, T).split('\n').find((l) => l.includes('code'));
+  assert.strictEqual(code(after), code(before)); 
+  console.log('rename skips inline code OK');
+}
