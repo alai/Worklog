@@ -9,7 +9,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.46';
+const APP_VERSION = '0.46b';
 // cfg.theme keeps the existing light/dark/system setting. Design is independent.
 const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
 const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
@@ -28,7 +28,9 @@ function applyTheme() {
   else delete r.dataset.palette;
   r.dataset.color = cfg.color;
   r.dataset.theme = THEMES[cfg.theme] ? cfg.theme : (darkMq && darkMq.matches ? 'dark' : 'light');
-  const m = document.querySelector('meta[name=theme-color]'), bg = getComputedStyle(r).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg;   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
+  const style = getComputedStyle(r);
+  scrollbarTheme.apply(r, style);
+  const m = document.querySelector('meta[name=theme-color]'), bg = style.getPropertyValue('--bg').trim(); if (m && bg) m.content = bg;   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
   themePacks.sync();   // 正在用的主题包存进缓存，下次启动先套上
 }
 if (darkMq) darkMq.addEventListener('change', applyTheme);
@@ -345,16 +347,29 @@ function render(focusKey, pos) {
 function fillView(view, b, ix) {
   if (b.type === 'raw') view.textContent = b.text;
   else if (b.type === 'head') view.innerHTML = `<strong class="pjlink" data-pj="${b.proj}">${esc(ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'))}</strong>`;
-  else if (b.type === 'concept') view.innerHTML = `<strong class="cref decl">${esc(b.text)}</strong>` + (b.id ? ` <span class="cgo" data-cn="${b.id}" title="Open concept page">↗</span>` : '');   // 点名字是改名，点箭头去概念页
-  else if (b.type !== 'ord') view.innerHTML = `<strong>${esc(b.text)}</strong>`;
+  else if (b.type === 'concept') {
+    // 名称仍在原处编辑。创建说明只用于显示，不进入名称或 Markdown。
+    const name = el('span', 'cref decl concept-name', b.text);
+    const linked = b.id && ix.C[b.id];
+    const note = el(linked ? 'button' : 'span', 'concept-note', '← concept first created here 💭');
+    if (linked) {
+      note.type = 'button';
+      note.dataset.cn = b.id;
+      note.title = 'Open concept page';
+      note.setAttribute('aria-label', 'Open concept page: ' + b.text);
+    }
+    view.replaceChildren('“', name, '” ', note);
+  } else if (b.type !== 'ord') view.innerHTML = `<strong>${esc(b.text)}</strong>`;
   else if (!hasContent(b)) view.innerHTML = '<span class="ph">Type here. [[ for projects and concepts.</span>';
   else view.innerHTML = b.text.split('\n').map((l, i) => `<div class="${i ? 'cont' : ''}">${richLine(l, ix.P, ix.byId) || '&nbsp;'}</div>`).join('');
 }
 
 function drawRow(b, parent, ix) {
   const P = ix.P, locked = readOnly || lockedBlock(b, ix.st || (ix.st = stats(S, today())));
-  const row = el('div', 'row' + (b.del ? ' deleted' : '') + (b.type === 'raw' ? ' raw' : b.type !== 'ord' ? ' decl' : ''));
-  const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : b.type === 'concept' ? ' diamond' : ''));
+  // 主题用 .row.decl 装饰项目标题。概念声明沿用普通记录的排版和项目符号。
+  const kind = b.type === 'concept' ? ' concept-origin' : b.type === 'raw' ? ' raw' : b.type !== 'ord' ? ' decl' : '';
+  const row = el('div', 'row' + (b.del ? ' deleted' : '') + kind);
+  const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : ''));
   row.appendChild(bul);
   if (!locked && !b.del) dragBullet(bul, b);
   if (b.children.length) {   // 有子项的块可以折叠：箭头平时悬停才出现，折叠后一直显示
@@ -702,10 +717,10 @@ function applyAc(ta) {
     b.type = 'concept'; b.text = it.name.normalize('NFC').trim(); b.status = null; if (!b.id) b.id = newId(S); bump(S);
     const nb = newAfter(S, b.key); touch(true); return render(nb.key, 0);
   }
-  else if (it.act === 'cref' || it.act === 'concept') {   // 概念：新建时声明写在这一页顶层末尾，正文里插入链接
-    const c = it.act === 'concept' ? createConcept(S, b.page || cur, it.name) : null, id = c ? c.id : it.id, name = c ? c.text : index(S).C[id].name;
+  else if (it.act === 'cref' || it.act === 'concept') {
+    const c = it.act === 'concept' ? createConcept(S, b.page || cur, it.name, b) : null, id = c ? c.id : it.id, name = c ? c.text : index(S).C[id].name;
     const ins = `[["${name}"|${id}]] `; b.text = head + ins + tail.replace(/^["”’]\]?\]?/, ''); pos += ins.length; bump(S);
-    if (c) toast(`New concept “${name}” added at the end of ${b.page || cur}`);
+    if (c) jFold.delete(b.key);
   }
   else {
     b.text = (head + tail).replace(/^\s+/, ''); pos = 0;
@@ -830,6 +845,7 @@ async function start() {
 }
 
 async function boot() {
+  scrollbarTheme.listen();
   $('#prev').onclick = () => stepDay(-1);
   $('#next').onclick = () => stepDay(1);
   $('#today').onclick = () => go(today());

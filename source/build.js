@@ -27,6 +27,7 @@ ${r('body.html')}<script>
 ${r('core.js')}
 ${r('fs.js')}
 ${r('themes/loader.js').replace('__THEME_PUBLIC_KEY__', r('themes/public-key.txt').trim())}
+${r('themes/scrollbars.js')}
 ${r('app.js')}
 ${r('views.js')}
 ${r('cards.js')}

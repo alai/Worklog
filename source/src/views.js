@@ -767,7 +767,7 @@ function navKey(e) {
   if (/^[1-7]$/.test(e.key) && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void show(NAV[e.key - 1][0]); }   // 数字键：侧栏第几项
   if (e.ctrlKey || e.shiftKey && (L === 'J' || L === 'K')) {   // Ctrl+J/K 或 Shift+J/K：跳到下一个、上一个项目标题
     if (!down && !up || e.key.startsWith('Arrow')) return;
-    const isHead = (x) => (view === 'journal' ? x.classList.contains('decl') : !x.classList.contains('rec'));
+    const isHead = (x) => (view === 'journal' ? x.matches('.decl,.concept-origin') : !x.classList.contains('rec'));
     let n = i;
     do { n += down ? 1 : -1; } while (n >= 0 && n < items.length && !isHead(items[n]));
     return move(n);

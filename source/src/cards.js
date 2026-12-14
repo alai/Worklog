@@ -59,6 +59,7 @@ function cardBody(c, ix, st) {
         const t = el('span', 'cb-text');
         if (b.type === 'head') t.innerHTML = b.proj && ix.P[b.proj] ? `<span class="ref" data-pj="${b.proj}">${esc(projectPath(ix.P, b.proj))}</span>` : esc(b.label || '');
         else if (b.type === 'proj' || b.type === 'branch') t.innerHTML = `<span class="ref" data-pj="${b.id}">${esc(b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text)}</span> <span class="cb-note">${b.type === 'proj' ? 'project created' : 'branch created'}</span>`;
+        else if (b.type === 'concept') fillView(t, b, ix);
         else t.innerHTML = b.text.split('\n').map((l) => richLine(l, ix.P, ix.byId)).join('<br>');
         row.appendChild(t);
         row.onclick = (e) => { if (!jump(e)) go(c.a, b.key); };

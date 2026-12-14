@@ -586,10 +586,14 @@ function createProject(S, key, name, kind, parentProj) {
   bump(S); return decl;
 }
 
-// 新建概念：声明写在这一页的顶层末尾（概念是全局的，不放进正在写的项目里）；想记下来源可以手动挪到项目下
-function createConcept(S, page, name) {
+// 正文里新建的概念紧跟来源记录，多个声明按创建顺序排在其他子记录之前。
+function createConcept(S, page, name, parent = null) {
   const decl = mk({ type: 'concept', text: name.replace(/[|\[\]\n"“”]/g, '').normalize('NFC').trim(), id: newId(S), date: page });
-  (S.pages[page] || (S.pages[page] = [])).push(decl);
+  if (parent) {
+    let i = 0;
+    while (parent.children[i]?.type === 'concept') i++;
+    parent.children.splice(i, 0, decl);
+  } else (S.pages[page] || (S.pages[page] = [])).push(decl);
   bump(S); return decl;
 }
 

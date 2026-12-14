@@ -4,6 +4,11 @@ A local, plain-text journal for projects and tasks. One HTML file, no server, no
 
 中文说明见 [README.zh-CN.md](README.zh-CN.md).
 
+## What’s new in v{{VERSION}}
+
+- **Scrollbars follow the theme.** The thumb blends with each panel’s background in light and dark modes, with a target contrast of 1.5:1 at rest. It becomes easier to see as the pointer approaches the scrollbar.
+- **Concept creation records sit under the text that introduced them.** When you create a concept within a sentence, Worklog adds an indented record below it. Only the name inside the quotes is bold and underlined. Click `← concept first created here 💭` to open the concept page. Existing records keep their positions.
+
 ## Getting started
 
 1. [Download Worklog-{{VERSION}}.zip](https://github.com/alai/Worklog/releases/download/v{{VERSION}}/Worklog-{{VERSION}}.zip), unzip it, and open `worklog.min.html` in desktop **Chrome or Edge**. Safari and Firefox cannot read and write local folders, so they are not supported.
@@ -34,7 +39,7 @@ In the app, go to **Settings → Change folder** and select the `demo` folder. S
 - Click the Journal date or press `D` to jump to a day. Type `/date` while editing to insert a date.
 - Every line is a record. Enter adds one, Tab and Shift+Tab change the indent. A record belongs to whatever it is indented under.
 - Type `[[` to create or reference a project. Records indented under a project belong to it; top-level records go to the Inbox.
-- Type `[["` (or `【【` with a Chinese input method) to create or link a concept: a recurring idea, meeting or document you want to collect notes on. Write what it is under its "Concept created" line; its page lists every record that mentions it.
+- Type `[["` (or `【【` with a Chinese input method) to create or link a concept. Use it to collect notes about a recurring idea, meeting or document. Add a description below the creation record. Click `← concept first created here 💭` to see every record that mentions the concept.
 - Type `((` and a few words to quote another record. The quote always shows the original's current text; click it to jump there. A record that is quoted shows `↩ N` at the end of its line.
 - Wrap text in backticks for inline code: `` `git log @Tom` ``. Inside code, `@`, `#`, `((`, `[[` and `/date` are plain text.
 - Press `Y` (or the copy button next to the file name) to copy the journal page as text, ready to paste into email or chat. Fold or select first to copy only part of it.

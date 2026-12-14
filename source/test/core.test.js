@@ -318,6 +318,28 @@ console.log('ALL OK');
   console.log('concepts OK');
 }
 {
+  const C = require('../src/core.js'), T = '2026-12-14';
+  for (const project of [false, true]) {
+    const S = C.newState(), name = '一个奇怪的概念 而且有空格 and English';
+    const note = C.mk({ date: T, text: 'Existing note' });
+    const parent = C.mk({ date: T, text: '讨论 ', children: [note] });
+    S.pages[T] = [project ? C.mk({ type: 'proj', date: T, text: 'Alpha', id: 'pjAlpha001', children: [parent] }) : parent];
+    const first = C.createConcept(S, T, name, parent), second = C.createConcept(S, T, 'Beta', parent);
+    parent.text += `[["${name}"|${first.id}]] 和 [["Beta"|${second.id}]]`;
+    C.ensureIds(S, T, T);
+    assert.deepStrictEqual(parent.children, [first, second, note]);
+    const out = C.serializePage(S, T), own = project ? '(pjAlpha001)' : 'INBOX';
+    assert(out.split('\n').includes(`${project ? '    ' : '  '}- ${T} [["${name}"]] Concept created. ((${first.id})) ^pj(${own}) ^pr((${parent.id}))`), out);
+    const loaded = C.newState(); C.loadPage(loaded, T, out, T); C.settle(loaded, T);
+    const ix = C.index(loaded);
+    assert.deepStrictEqual(ix.byId[parent.id].children.map((b) => b.id), [first.id, second.id, note.id]);
+    assert.deepStrictEqual(ix.refs.get(first.id), [parent.id]);
+    assert.strictEqual(ix.C[first.id].origin, project ? 'pjAlpha001' : 'INBOX');
+    assert.strictEqual(C.serializePage(loaded, T), out);
+  }
+  console.log('inline concept origins OK');
+}
+{
   const C = require('../src/core.js'), S = C.newState(), T = '2026-12-14', U = '2026-12-15';
   C.loadPage(S, T, `<!-- worklog-schema: 0.3 -->
 - ${T} ask @Rick and @{Rick} about #idea, not @Ricky or \\@Rick ((rec0000001)) ^pj(INBOX)

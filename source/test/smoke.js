@@ -436,17 +436,28 @@
       q('#add').click(); ta = act(); for (const ch of 'Ask about ') typeCh(ch); typeCh('['); typeCh('['); typeCh('"'); for (const ch of 'Fresh Idea') typeCh(ch);
       const m1 = qa('#ac .ac-item').map((x) => x.textContent).join(' | ');
       await pick(/New concept/); ta = act(); const t1 = ta.value; ta.blur(); await sleep(30);
-      const c = Object.values(index(S).C).find((x) => x.name === 'Fresh Idea'), declTop = S.pages[D].some((b) => b.type === 'concept' && b.id === (c && c.id));
+      const c = Object.values(index(S).C).find((x) => x.name === 'Fresh Idea');
+      const line = S.pages[D].find((b) => b.type === 'ord' && /Ask about/.test(b.text)), decl = line.children[0];
+      if (!c || decl?.id !== c.id || decl.type !== 'concept') throw Error('Inline concept must be a child of its source record');
       q('#add').click(); ta = act(); typeCh('【'); typeCh('【'); const ime = ta.value; for (const ch of 'fresh') typeCh(ch);
       const m2 = qa('#ac .ac-item').map((x) => x.textContent).join(' | ');
       await pick(/Fresh IdeaConcept/); ta = act(); for (const ch of 'follow-up') typeCh(ch); ta.blur(); await sleep(30);
+      const origin = q(`#editor .block[data-key="${line.key}"] > .kids > .block > .row.concept-origin`);
+      const name = origin?.querySelector('.cref.decl.concept-name'), style = name && getComputedStyle(name);
+      if (!origin || qa('#editor .row.concept-origin').length !== 1 || origin.matches('.decl') || origin.querySelector('strong,.square,.diamond') ||
+          name?.textContent !== 'Fresh Idea' || name.previousSibling?.textContent !== '“' || name.nextSibling?.textContent !== '” ' ||
+          style.fontWeight !== '700' || style.textDecorationLine !== 'underline' || style.textDecorationStyle !== 'solid' ||
+          origin.querySelector('textarea')?.value !== 'Fresh Idea' ||
+          origin.querySelector('.concept-note')?.textContent !== '← concept first created here 💭' ||
+          origin.querySelector('.concept-note')?.dataset.cn !== c.id)
+        throw Error('Concept creation must be a plain journal row with a separate link');
       const shown = qa('#editor .view .cref:not(.decl)').map((x) => x.textContent).join(',');
-      log.push('concept menu: with quote [' + m1 + '] -> "' + t1.replace(c ? c.id : '~', 'ID') + '" decl at top level=' + declTop + ' | 【【 -> "' + ime + '" then "fresh" [' + m2 + '] | shown as ' + shown);
+      if (shown !== 'Fresh Idea,Fresh Idea') throw Error('Inline concept references must stay unquoted');
+      log.push('concept menu: with quote [' + m1 + '] -> "' + t1.replace(c.id, 'ID') + '" nested declaration | 【【 -> "' + ime + '" then "fresh" [' + m2 + '] | shown as ' + shown);
       qa('#editor .view .cref:not(.decl)')[0].click(); await sleep(30);
       const page = view + ' "' + q('#view h1 .cref').textContent + '" ' + qa('#view h2').map((x) => x.textContent).join(' / ') + ' rows=' + qa('#view .rec').length;
-      const decl = S.pages[D].find((b) => b.type === 'concept'); decl.text = 'Fresh Idea 2026'; bump(S); drawView(); await sleep(20);
+      decl.text = 'Fresh Idea 2026'; bump(S); drawView(); await sleep(20);
       const renamed = q('#view h1 .cref').textContent + ' | journal: ' + (await go(D), await sleep(20), qa('#editor .view .cref:not(.decl)').map((x) => x.textContent).join(','));
-      const line = S.pages[D].find((b) => b.type === 'ord' && /Ask about/.test(b.text));
       log.push('concept page: ' + page + ' | after rename: ' + renamed + ' | export text="' + exportLine(line.text, false, index(S)) + '" roam="' + exportLine(line.text, true, index(S)) + '" quote="' + refText(line) + '"');
       { // 页面标题就地改名：概念页、项目页；Enter 确认、Esc 取消、空名不改、Ctrl+Z 撤销
         const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
@@ -484,8 +495,11 @@
         res.push('closing ’ -> name=' + JSON.stringify((S.pages[D].find((b) => b.type === 'concept' && /收尾/.test(b.text)) || {}).text));
         log.push('concept with Chinese IME: ' + res.join(' | ') + ' | mid-sentence text="' + mid.replace(/\|[A-Za-z0-9_-]{10}/, '|ID') + '"');
       }
-      for (const b of S.pages[D].filter((x) => /中文概念/.test(x.text))) deleteBlock(S, b.key);
-      for (const b of S.pages[D].filter((x) => x.type === 'concept' || /Ask about|follow-up/.test(x.text))) deleteBlock(S, b.key);   // 收拾干净：这一页的文件前面就有，后面的测试照旧
+      // 先移除测试生成的子声明，再清理正文。
+      for (const b of S.pages[D].filter((x) => x.type === 'concept' || /中文概念|Ask about|follow-up/.test(x.text))) {
+        for (const child of b.children.filter((x) => x.type === 'concept')) deleteBlock(S, child.key);
+        deleteBlock(S, b.key);
+      }
       touch(true, D); await sleep(50); await saving; show('journal');
     }
     // ---- 项目页的记录保留 Journal 里的层级 ----

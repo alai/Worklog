@@ -222,6 +222,27 @@
 :root{--person:var(--accent);--kind:var(--kind0);--todo:var(--todo0);--todo-bg:var(--todo-bg0);--doing:var(--on);--doing-bg:var(--todo0);--wait:var(--wait0);--wait-bg:var(--wait-bg0);--ok:var(--ok0);--ok-bg:var(--ok-bg0);--done-fg:var(--done);--done-chip:var(--done-bg);--tagw:400}
 :root[data-color=soft]{--doing-bg:color-mix(in srgb,var(--todo0) 60%,var(--muted));--person:color-mix(in srgb,var(--accent) 45%,var(--muted));--kind:color-mix(in srgb,var(--kind0) 45%,var(--muted));--todo:color-mix(in srgb,var(--todo0) 50%,var(--muted));--todo-bg:color-mix(in srgb,var(--todo-bg0) 45%,var(--soft));--wait:color-mix(in srgb,var(--wait0) 50%,var(--muted));--wait-bg:color-mix(in srgb,var(--wait-bg0) 45%,var(--soft));--ok:color-mix(in srgb,var(--ok0) 50%,var(--muted));--ok-bg:color-mix(in srgb,var(--ok-bg0) 45%,var(--soft))}
 :root[data-color=mono]{--doing:var(--bg);--doing-bg:var(--ink);--person:var(--ink);--kind:var(--muted);--todo:var(--on);--todo-bg:var(--ink2);--wait:var(--ink);--wait-bg:var(--line2);--ok:var(--muted);--ok-bg:var(--line);--done-fg:var(--faint);--done-chip:var(--soft);--tagw:600}
+/* Native scrollbars. Theme packs supply the ink and surface colors, including
+   nav backgrounds that stay dark in light mode. Leave tracks transparent. */
+:root{
+ --sb-ink:color-mix(in srgb,var(--accent) 60%,var(--muted));
+ --sb-nav-bg:var(--soft);
+ --sb-nav-ink:var(--sb-ink)
+}
+:root[data-design=exlibris],:root[data-design=songchuang]{--sb-nav-bg:var(--fabric);--sb-nav-ink:var(--coverink)}
+:root[data-design=bside]{--sb-nav-bg:var(--bs-blue);--sb-nav-ink:var(--bs-white)}
+:root[data-design=kite]{--sb-nav-bg:var(--k-sky1);--sb-nav-ink:var(--k-navtext)}
+:root[data-design=island]{--sb-nav-bg:var(--i-nav1);--sb-nav-ink:var(--i-navtext)}
+@media (forced-colors:none) and (prefers-contrast:no-preference){
+ :root,#editor-wrap,#view,.graph,#view .set-row .seg{--sb-rest:var(--sb-page);--sb-over:var(--sb-page-active)}
+ #nav,#gate{--sb-rest:var(--sb-nav);--sb-over:var(--sb-nav-active)}
+ #side,#cards-list{--sb-rest:var(--sb-soft);--sb-over:var(--sb-soft-active)}
+ #help,#ac,#tac,#rac,#blp{--sb-rest:var(--sb-panel);--sb-over:var(--sb-panel-active)}
+ :where(:root,#editor-wrap,#view,.graph,#view .set-row .seg,#nav,#gate,#side,#cards-list,#help,#ac,#tac,#rac,#blp){
+  scrollbar-color:var(--sb-rest) transparent
+ }
+ .scroll-edge{scrollbar-color:var(--sb-over) transparent}
+}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
@@ -278,7 +299,6 @@ footer{display:flex;gap:12px;padding:3px 16px;border-top:1px solid var(--line);f
 .row.raw .view{font-family:var(--mono);font-size:13px;color:var(--muted);cursor:default}
 .bullet{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;margin-top:9px}
 .bullet.square{border-radius:2px;background:var(--ink)}
-.bullet.diamond{border-radius:1px;background:var(--ink);transform:rotate(45deg) scale(.85)}   /* 概念声明：和项目的方块一样用 ink，靠形状区分 */
 .bullet.grip{position:relative;cursor:grab}
 .row{position:relative}
 .jchev{position:absolute;left:-14px;top:7px;width:16px;height:16px;padding:2px;border:0;border-radius:4px;background:none;color:var(--faint);cursor:pointer;opacity:0;transition:transform .12s}
@@ -311,8 +331,10 @@ body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
 /* block 引用：带引号的原文，下方虚线提示可点；原记录删除后加删除线 */
 .url{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}.url:hover{text-decoration:underline}   /* 网址和 [文字](网址)：新标签页打开 */
 del{color:var(--muted);text-decoration-color:var(--faint)}
-/* 概念：和引用段落共用一套样式（见下方 .qref），只是没有引号；悬停时虚线变实线，和引用段落区分开。只用通用颜色，主题不用另外适配 */
-.cgo{color:var(--faint);font-size:12px;cursor:pointer;padding:0 4px;border-radius:4px}.cgo:hover{color:var(--accent);background:var(--soft)}
+/* 只强调创建记录里的名称，正文中的概念引用仍用下方 .cref 的细虚线。 */
+.cref.concept-name{font-weight:700;text-decoration:underline solid;text-underline-offset:.1em;text-decoration-skip-ink:none}
+.concept-note{font:inherit;font-size:.84em;color:var(--muted);border:0;background:none;padding:0;margin-left:.25em;vertical-align:baseline;text-align:left;max-width:100%;white-space:normal}
+button.concept-note:hover,button.concept-note:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .concept-title{display:flex;align-items:center;gap:12px}
 .concept-meta{font-size:12px;color:var(--faint);margin:-6px 0 10px}
 .concept-meta .link{font-size:12px}
@@ -331,7 +353,7 @@ del{color:var(--muted);text-decoration-color:var(--faint)}
 .cref.missing{cursor:help}
 .cref.decl,.cref.decl:hover{border-bottom:0}
 .renamable{cursor:text;border-radius:4px}.renamable:hover,.pj-name.renamable:hover{background:var(--soft);text-decoration:none}   /* 页面标题：点一下改名 */
-.title-edit{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:0 4px;margin:-1px -5px;field-sizing:content;min-width:6em;max-width:100%;outline:none}.title-edit:focus{border-color:var(--accent)}.cref.decl:not(button){cursor:inherit}   /* 概念本体（声明行、概念页标题、分组名）：只加粗，不画虚线，免得像能跳转 */
+.title-edit{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:0 4px;margin:-1px -5px;field-sizing:content;min-width:6em;max-width:100%;outline:none}.title-edit:focus{border-color:var(--accent)}.cref.decl:not(button){cursor:inherit}   /* 概念名可原地编辑，和跳转到概念页的行内引用区分开。 */
 /* 反向链接：行尾一个浅色的 ↩ N */
 .bl{flex:none;font-size:11px;color:var(--faint);margin-top:5px;padding:0 5px;border:0;border-radius:5px;background:transparent;cursor:pointer;font-variant-numeric:tabular-nums}
 .bl:hover{background:var(--line);color:var(--ink)}
@@ -1295,10 +1317,14 @@ function createProject(S, key, name, kind, parentProj) {
   bump(S); return decl;
 }
 
-// 新建概念：声明写在这一页的顶层末尾（概念是全局的，不放进正在写的项目里）；想记下来源可以手动挪到项目下
-function createConcept(S, page, name) {
+// 正文里新建的概念紧跟来源记录，多个声明按创建顺序排在其他子记录之前。
+function createConcept(S, page, name, parent = null) {
   const decl = mk({ type: 'concept', text: name.replace(/[|\[\]\n"“”]/g, '').normalize('NFC').trim(), id: newId(S), date: page });
-  (S.pages[page] || (S.pages[page] = [])).push(decl);
+  if (parent) {
+    let i = 0;
+    while (parent.children[i]?.type === 'concept') i++;
+    parent.children.splice(i, 0, decl);
+  } else (S.pages[page] || (S.pages[page] = [])).push(decl);
   bump(S); return decl;
 }
 
@@ -1727,6 +1753,93 @@ const themePacks = (() => {
   return {open, refresh, controls, boot, sync, metadata: id => styles.get(id)?.meta};
 })();
 
+// Keep the native scrollbar and its hit area. Only its color changes.
+// The backdrop varies across the journal, cards, menus and illustrated navigation.
+const scrollbarTheme = (() => {
+  function luminance(rgb) {
+    const [r,g,b] = rgb.map(n => n / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126*r + .7152*g + .0722*b;
+  }
+  function tint(ink, bg, target) {
+    const base = luminance(bg) + .05;
+    // Find the first 8-bit blend that reaches the preview's contrast target.
+    const mix = n => ink.map((v,i) => Math.round(bg[i] + (v - bg[i]) * n / 255));
+    let lo = 0, hi = 255;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1, ratio = (luminance(mix(mid)) + .05) / base;
+      if (Math.max(ratio, 1 / ratio) < target) lo = mid + 1;
+      else hi = mid;
+    }
+    return 'rgb(' + mix(lo).join(',') + ')';
+  }
+  // Let CSS resolve color-mix() and palette aliases. No canvas or pixel sampling.
+  function resolve(values) {
+    const probe = document.createElement('span');
+    probe.hidden = true;
+    probe.style.forcedColorAdjust = 'none';
+    document.body.appendChild(probe);
+    try {
+      return values.map(value => {
+        probe.style.color = 'color-mix(in srgb,' + value + ' 100%,transparent)';
+        const text = getComputedStyle(probe).color;
+        const parts = text.match(/[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/gi);
+        if (!parts || parts.length < 3) return null;
+        const scale = text.startsWith('color(srgb ') ? 255 : 1;
+        return parts.slice(0,3).map(x => Math.round(Number(x) * scale));
+      });
+    } finally { probe.remove(); }
+  }
+  let previous;
+  function apply(root, style) {
+    if (!window.CSS?.supports('scrollbar-color','red transparent')) return;
+    const values = ['--sb-ink','--bg','--soft','--panel','--sb-nav-ink','--sb-nav-bg']
+      .map(name => style.getPropertyValue(name).trim());
+    const key = values.join('|');
+    if (key === previous || values.some(v => !v)) return;
+    const colors = resolve(values);
+    if (colors.some(c => !c)) return;
+    const [ink, bg, soft, panel, navInk, navBg] = colors;
+    for (const [zone, fg, surface] of [['page',ink,bg],['soft',ink,soft],['panel',ink,panel],['nav',navInk,navBg]]) {
+      root.style.setProperty('--sb-' + zone, tint(fg,surface,1.5));
+      root.style.setProperty('--sb-' + zone + '-active', tint(fg,surface,3.1));
+    }
+    previous = key;
+  }
+
+  // Native thumbs have no standard :hover selector. Highlight only the gutter
+  // of an overflowing pane, including a small approach zone for overlay bars.
+  const panes = '#editor-wrap,#side,#view,#cards-list,#nav,#gate,#help,#ac,#tac,#rac,#blp,.graph,#view .set-row .seg';
+  let active = null;
+  function highlight(next) {
+    if (next === active) return;
+    if (active) active.classList.remove('scroll-edge');
+    if (next) next.classList.add('scroll-edge');
+    active = next;
+  }
+  function track(e) {
+    if (e.pointerType === 'touch') return highlight(null);
+    if (e.type === 'pointermove' && e.buttons) return;
+    const box = e.target.closest?.(panes);
+    if (!box) return highlight(null);
+    const r = box.getBoundingClientRect();
+    const right = r.right - e.clientX, bottom = r.bottom - e.clientY;
+    // Avoid querying scroll extents for ordinary mouse movement over the text.
+    if (right > 32 && bottom > 32) return highlight(null);
+    const vertical = right >= 0 && right <= Math.max(14, box.offsetWidth - box.clientWidth + 4) && box.scrollHeight > box.clientHeight;
+    const horizontal = bottom >= 0 && bottom <= Math.max(14, box.offsetHeight - box.clientHeight + 4) && box.scrollWidth > box.clientWidth;
+    highlight(vertical || horizontal ? box : null);
+  }
+  function listen() {
+    if (!window.CSS?.supports('scrollbar-color','red transparent')) return;
+    for (const type of ['pointermove','pointerdown','pointerup'])
+      document.addEventListener(type, track, {capture:true, passive:true});
+    document.addEventListener('pointerout', e => { if (!e.relatedTarget && !e.buttons) highlight(null); });
+    document.addEventListener('pointercancel', () => highlight(null));
+    window.addEventListener('blur', () => highlight(null));
+  }
+  return {apply,listen};
+})();
+
 // Worklog 界面：Journal 块编辑器，接内核与本地目录。
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1738,7 +1851,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.46';
+const APP_VERSION = '0.46b';
 // cfg.theme keeps the existing light/dark/system setting. Design is independent.
 const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
 const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
@@ -1757,7 +1870,9 @@ function applyTheme() {
   else delete r.dataset.palette;
   r.dataset.color = cfg.color;
   r.dataset.theme = THEMES[cfg.theme] ? cfg.theme : (darkMq && darkMq.matches ? 'dark' : 'light');
-  const m = document.querySelector('meta[name=theme-color]'), bg = getComputedStyle(r).getPropertyValue('--bg').trim(); if (m && bg) m.content = bg;   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
+  const style = getComputedStyle(r);
+  scrollbarTheme.apply(r, style);
+  const m = document.querySelector('meta[name=theme-color]'), bg = style.getPropertyValue('--bg').trim(); if (m && bg) m.content = bg;   // 给浏览器的顶栏颜色建议：桌面 Chrome 只在安装成应用时采用
   themePacks.sync();   // 正在用的主题包存进缓存，下次启动先套上
 }
 if (darkMq) darkMq.addEventListener('change', applyTheme);
@@ -2074,16 +2189,29 @@ function render(focusKey, pos) {
 function fillView(view, b, ix) {
   if (b.type === 'raw') view.textContent = b.text;
   else if (b.type === 'head') view.innerHTML = `<strong class="pjlink" data-pj="${b.proj}">${esc(ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'))}</strong>`;
-  else if (b.type === 'concept') view.innerHTML = `<strong class="cref decl">${esc(b.text)}</strong>` + (b.id ? ` <span class="cgo" data-cn="${b.id}" title="Open concept page">↗</span>` : '');   // 点名字是改名，点箭头去概念页
-  else if (b.type !== 'ord') view.innerHTML = `<strong>${esc(b.text)}</strong>`;
+  else if (b.type === 'concept') {
+    // 名称仍在原处编辑。创建说明只用于显示，不进入名称或 Markdown。
+    const name = el('span', 'cref decl concept-name', b.text);
+    const linked = b.id && ix.C[b.id];
+    const note = el(linked ? 'button' : 'span', 'concept-note', '← concept first created here 💭');
+    if (linked) {
+      note.type = 'button';
+      note.dataset.cn = b.id;
+      note.title = 'Open concept page';
+      note.setAttribute('aria-label', 'Open concept page: ' + b.text);
+    }
+    view.replaceChildren('“', name, '” ', note);
+  } else if (b.type !== 'ord') view.innerHTML = `<strong>${esc(b.text)}</strong>`;
   else if (!hasContent(b)) view.innerHTML = '<span class="ph">Type here. [[ for projects and concepts.</span>';
   else view.innerHTML = b.text.split('\n').map((l, i) => `<div class="${i ? 'cont' : ''}">${richLine(l, ix.P, ix.byId) || '&nbsp;'}</div>`).join('');
 }
 
 function drawRow(b, parent, ix) {
   const P = ix.P, locked = readOnly || lockedBlock(b, ix.st || (ix.st = stats(S, today())));
-  const row = el('div', 'row' + (b.del ? ' deleted' : '') + (b.type === 'raw' ? ' raw' : b.type !== 'ord' ? ' decl' : ''));
-  const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : b.type === 'concept' ? ' diamond' : ''));
+  // 主题用 .row.decl 装饰项目标题。概念声明沿用普通记录的排版和项目符号。
+  const kind = b.type === 'concept' ? ' concept-origin' : b.type === 'raw' ? ' raw' : b.type !== 'ord' ? ' decl' : '';
+  const row = el('div', 'row' + (b.del ? ' deleted' : '') + kind);
+  const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : ''));
   row.appendChild(bul);
   if (!locked && !b.del) dragBullet(bul, b);
   if (b.children.length) {   // 有子项的块可以折叠：箭头平时悬停才出现，折叠后一直显示
@@ -2431,10 +2559,10 @@ function applyAc(ta) {
     b.type = 'concept'; b.text = it.name.normalize('NFC').trim(); b.status = null; if (!b.id) b.id = newId(S); bump(S);
     const nb = newAfter(S, b.key); touch(true); return render(nb.key, 0);
   }
-  else if (it.act === 'cref' || it.act === 'concept') {   // 概念：新建时声明写在这一页顶层末尾，正文里插入链接
-    const c = it.act === 'concept' ? createConcept(S, b.page || cur, it.name) : null, id = c ? c.id : it.id, name = c ? c.text : index(S).C[id].name;
+  else if (it.act === 'cref' || it.act === 'concept') {
+    const c = it.act === 'concept' ? createConcept(S, b.page || cur, it.name, b) : null, id = c ? c.id : it.id, name = c ? c.text : index(S).C[id].name;
     const ins = `[["${name}"|${id}]] `; b.text = head + ins + tail.replace(/^["”’]\]?\]?/, ''); pos += ins.length; bump(S);
-    if (c) toast(`New concept “${name}” added at the end of ${b.page || cur}`);
+    if (c) jFold.delete(b.key);
   }
   else {
     b.text = (head + tail).replace(/^\s+/, ''); pos = 0;
@@ -2559,6 +2687,7 @@ async function start() {
 }
 
 async function boot() {
+  scrollbarTheme.listen();
   $('#prev').onclick = () => stepDay(-1);
   $('#next').onclick = () => stepDay(1);
   $('#today').onclick = () => go(today());
@@ -3374,7 +3503,7 @@ function navKey(e) {
   if (/^[1-7]$/.test(e.key) && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void show(NAV[e.key - 1][0]); }   // 数字键：侧栏第几项
   if (e.ctrlKey || e.shiftKey && (L === 'J' || L === 'K')) {   // Ctrl+J/K 或 Shift+J/K：跳到下一个、上一个项目标题
     if (!down && !up || e.key.startsWith('Arrow')) return;
-    const isHead = (x) => (view === 'journal' ? x.classList.contains('decl') : !x.classList.contains('rec'));
+    const isHead = (x) => (view === 'journal' ? x.matches('.decl,.concept-origin') : !x.classList.contains('rec'));
     let n = i;
     do { n += down ? 1 : -1; } while (n >= 0 && n < items.length && !isHead(items[n]));
     return move(n);
@@ -3748,6 +3877,7 @@ function cardBody(c, ix, st) {
         const t = el('span', 'cb-text');
         if (b.type === 'head') t.innerHTML = b.proj && ix.P[b.proj] ? `<span class="ref" data-pj="${b.proj}">${esc(projectPath(ix.P, b.proj))}</span>` : esc(b.label || '');
         else if (b.type === 'proj' || b.type === 'branch') t.innerHTML = `<span class="ref" data-pj="${b.id}">${esc(b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text)}</span> <span class="cb-note">${b.type === 'proj' ? 'project created' : 'branch created'}</span>`;
+        else if (b.type === 'concept') fillView(t, b, ix);
         else t.innerHTML = b.text.split('\n').map((l) => richLine(l, ix.P, ix.byId)).join('<br>');
         row.appendChild(t);
         row.onclick = (e) => { if (!jump(e)) go(c.a, b.key); };

@@ -136,6 +136,24 @@ function normalize(text) {
         for (const palette of (canChoosePalette(design) ? Object.keys(PALETTES) : ['default'])) {
           cfg.design = design;
           cfg.theme=theme; cfg.palette=palette; applyTheme();
+          // Check the real CSS cascade after each theme/palette switch, including
+          // resolving color-mix() in the compressed bundle. Respect OS overrides.
+          if (CSS.supports('scrollbar-color','red transparent') &&
+              matchMedia('(forced-colors:none) and (prefers-contrast:no-preference)').matches) {
+            const rootStyle = getComputedStyle(document.documentElement);
+            for (const [id,zone] of [['view','page'],['editor-wrap','page'],['nav','nav'],['side','soft'],['cards-list','soft'],['ac','panel'],['help','panel']]) {
+              const box = document.getElementById(id);
+              const actual = () => getComputedStyle(box).scrollbarColor;
+              const expected = suffix => rootStyle.getPropertyValue('--sb-'+zone+suffix).trim().replace(/,\s*/g,', ')+' rgba(0, 0, 0, 0)';
+              const prior = box.classList.contains('scroll-edge');
+              try {
+                box.classList.remove('scroll-edge');
+                if (actual() !== expected('')) throw Error('Resting scrollbar: '+[design,theme,palette,id,actual()].join('/'));
+                box.classList.add('scroll-edge');
+                if (actual() !== expected('-active')) throw Error('Active scrollbar: '+[design,theme,palette,id,actual()].join('/'));
+              } finally { box.classList.toggle('scroll-edge',prior); }
+            }
+          }
           for(const v of ["journal","settings","working","projects"]) {
             await show(v);
             // A .rec using content-visibility:auto can temporarily occupy only its
