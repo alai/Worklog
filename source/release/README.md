@@ -6,8 +6,14 @@ A local, plain-text journal for projects and tasks. One HTML file, no server, no
 
 ## What’s new in v{{VERSION}}
 
+- **Concepts.** Type `[["` (or `【【`) to link a recurring idea, meeting or document. Each concept has a page with its description and every record that mentions it.
+- **Rename from the page title.** Click the title of a project, concept, person or tag page to rename it. Renaming a person or tag updates every record, leaves inline code alone, and undoes in one step.
+- **Project pages keep the journal’s indentation** within each day.
 - **Scrollbars follow the theme.** The thumb blends with each panel’s background in light and dark modes, with a target contrast of 1.5:1 at rest. It becomes easier to see as the pointer approaches the scrollbar.
 - **Concept creation records sit under the text that introduced them.** When you create a concept within a sentence, Worklog adds an indented record below it. Only the name inside the quotes is bold and underlined. Click `← concept first created here 💭` to open the concept page. Existing records keep their positions.
+- **Write long notes on a page of their own.** Click a record’s dot, or select it and press `O`. Enter starts a new line and keeps the indent, Tab and Shift+Tab indent whole lines, and `[[`, `@`, `#`, `((` and `/date` work as usual. Press Esc twice to return to the journal. The file format does not change.
+- **Long records show their first 10 lines.** Click “… N more lines” to expand one. Settings → Long records sets the number of lines and whether long records start collapsed or expanded.
+- **Settings are grouped by what they affect**, with a short note under each one.
 
 ## Getting started
 

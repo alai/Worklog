@@ -9,14 +9,14 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.46b';
+const APP_VERSION = '0.47';
 // cfg.theme keeps the existing light/dark/system setting. Design is independent.
 const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
 const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
 const canChoosePalette = design => design === 'original' || themePacks.metadata(design)?.palette === true;
 const THEMES = { light: 'Light', dark: 'Dark' };
 const PALETTES = { default: 'Default', solarized: 'Solarized', gruvbox: 'Gruvbox', catppuccin: 'Catppuccin' };   // 色板：和亮暗独立，style.css 里每个色板各有亮、暗两段
-const cfg = { design: 'original', chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
+const cfg = { design: 'original', chip: 'date', theme: 'system', nav: 'wide', stale: 7, quiet: 14, fold: {}, bodyLines: 10, bodyFold: 'fold', lifeline: 'text', graphOpen: null, color: 'full', palette: 'default' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('worklog-cfg') || '{}')); } catch (e) { /* 忽略 */ }
 function saveCfg() { try { localStorage.setItem('worklog-cfg', JSON.stringify(cfg)); } catch (e) { /* 忽略 */ } applyTheme(); }
 const darkMq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -361,7 +361,24 @@ function fillView(view, b, ix) {
     view.replaceChildren('“', name, '” ', note);
   } else if (b.type !== 'ord') view.innerHTML = `<strong>${esc(b.text)}</strong>`;
   else if (!hasContent(b)) view.innerHTML = '<span class="ph">Type here. [[ for projects and concepts.</span>';
-  else view.innerHTML = b.text.split('\n').map((l, i) => `<div class="${i ? 'cont' : ''}">${richLine(l, ix.P, ix.byId) || '&nbsp;'}</div>`).join('');
+  else {
+    // 长正文：超过设置里的行数时只显示前几行，末尾一个按钮展开 / 收起（只是显示，不改文件）
+    const lines = b.text.split('\n'), N = bodyLines(), long = lines.length > N, shut = long && bodyShut(b.key);
+    view.innerHTML = (shut ? lines.slice(0, N) : lines).map((l, i) => `<div class="${i ? 'cont' : ''}">${richLine(l, ix.P, ix.byId) || '&nbsp;'}</div>`).join('');
+    if (long) {
+      const more = el('button', 'more-lines', shut ? `… ${lines.length - N} more ${lines.length - N === 1 ? 'line' : 'lines'}` : 'Show less');
+      more.type = 'button'; more.onmousedown = (e) => e.preventDefault();
+      more.onclick = (e) => { e.stopPropagation(); if (bodyFlip.has(b.key)) bodyFlip.delete(b.key); else bodyFlip.add(b.key); fillView(view, b, index(S)); };
+      view.appendChild(more);
+    }
+  }
+}
+// 长正文显示几行、默认收起还是展开（设置里改）；bodyFlip 记下这次打开应用后手动反过来的那些
+const bodyFlip = new Set();
+function bodyLines() { return Math.max(1, Math.min(200, parseInt(cfg.bodyLines, 10) || 10)); }
+function bodyShut(key) {
+  if (bodyFlip.mode !== cfg.bodyFold) { bodyFlip.clear(); bodyFlip.mode = cfg.bodyFold; }   // 设置改了：手动展开 / 收起过的那些回到新的默认
+  return (cfg.bodyFold !== 'show') !== bodyFlip.has(key);
 }
 
 function drawRow(b, parent, ix) {
@@ -372,6 +389,10 @@ function drawRow(b, parent, ix) {
   const bul = el('span', 'bullet' + (b.type === 'head' ? ' ring' : b.type === 'proj' || b.type === 'branch' ? ' square' : ''));
   row.appendChild(bul);
   if (!locked && !b.del) dragBullet(bul, b);
+  if (b.type === 'ord' && !b.del) {   // 单击圆点：把这条记录单独打开成一页来写长文；拖动过就不算单击
+    tip(bul, locked ? 'Open as a page' : 'Open as a page · drag to reorder', 'O');
+    bul.addEventListener('click', (e) => { if (bul._dragged) { bul._dragged = false; return; } e.stopPropagation(); openBlock(b.key); });
+  }
   if (b.children.length) {   // 有子项的块可以折叠：箭头平时悬停才出现，折叠后一直显示
     const shut = jFold.has(b.key), n = countAll(b.children), c = el('button', 'jchev' + (shut ? ' shut' : ''));
     c.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5L7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -573,6 +594,7 @@ function moveBlock(key, dir) {
 function dragBullet(bul, b) {
   bul.classList.add('grip'); tip(bul, 'Drag to reorder', 'Alt+Shift+↑↓');
   bul.onpointerdown = (e) => {
+    bul._dragged = false;
     if (e.button !== 0 || readOnly) return;
     const node = bul.closest('.block'), wrap = node && node.parentNode, others = wrap ? [...wrap.children].filter((x) => x !== node && x.classList.contains('block')) : [];
     if (!others.length) return;
@@ -590,7 +612,7 @@ function dragBullet(bul, b) {
     };
     const mv = (ev) => {
       if (!on && Math.abs(ev.clientY - y0) < 4) return;
-      if (!on) { on = true; node.classList.add('dragging'); document.body.classList.add('reordering'); }
+      if (!on) { on = true; bul._dragged = true; node.classList.add('dragging'); document.body.classList.add('reordering'); }
       let g = others.findIndex((x) => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
       if (g < 0) g = others.length;
       before = others[g] ? others[g].dataset.key : null;
@@ -649,7 +671,7 @@ function checkAc(b, ta) {
   const upto = ta.value.slice(0, ta.selectionStart);
   const m = b.type === 'ord' && !inCode(upto) ? upto.match(/\[\[([^\[\]\n|`]*)(?:\]\])?$/) : null;
   if (!m) return closeAc();
-  const start = upto.length - m[0].length, atStart = upto.slice(0, start).trim() === '';
+  const start = upto.length - m[0].length, atStart = !ta.classList.contains('block-ed') && upto.slice(0, start).trim() === '';   // 单页里只插入引用，不改记录的结构
   // 开头有引号：只找概念（[["Bi…）；没有引号：项目在前，概念在后
   // 收尾的引号不管打成 " ” ’ ' 哪一种都只是收尾符号（中文输入法常把它换成单引号）；名字中间的撇号照旧保留
   const cOnly = /^\s*["“‘]/.test(m[1]), q = m[1].replace(/^PJ\//, '').replace(/^\s*["“‘]/, '').replace(/["”’']\s*$/, '').trim(), P = projects(S), nq = normName(q), items = [];
@@ -691,7 +713,7 @@ function drawMenu(box, ta, rows, sel, onPick) {
     box.appendChild(b);
   });
   box.hidden = false;
-  const r = ta.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth;
+  const r = ta.classList.contains('block-ed') ? caretBox(ta) : ta.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth;   // 单页的输入框很大：菜单跟着光标走
   box.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
   box.style.top = (r.bottom + h + 8 > innerHeight && r.top > h + 8 ? r.top - h - 4 : r.bottom + 4) + 'px';
   const on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
@@ -728,6 +750,7 @@ function applyAc(ta) {
     if (it.act === 'wrap') toast(wrapInProject(S, b.key, it.id).msg);
     else createProject(S, b.key, it.name, it.act, it.ctx);   // 用原名：sub 只是菜单里加了引号的显示文字
   }
+  if (ta.classList.contains('block-ed')) { closeAc(); ta.value = b.text; ta.setSelectionRange(pos, pos); ta.focus(); return touch(true, b.page); }   // 单页：留在原地，不重画 Journal
   touch(true); render(b.key, pos);
 }
 

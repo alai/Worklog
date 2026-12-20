@@ -56,7 +56,10 @@ function recLine(b, ix, o = {}) {
   if (b.status && !o.noStatus) r.appendChild(el('span', 'status ' + b.status, o.age != null ? `${b.status} · ${o.age}d` : b.status));
   // 日期和状态固定在左侧；正文和项目链在右侧自己的区域里排版，项目链放不下就换到正文下方
   const body = el('span', 'rec-body'), t = el('span', 'rec-text');
-  t.innerHTML = b.type === 'ord' ? b.text.split('\n').map((l) => richLine(l, ix.P, ix.byId)).join('<br>') : `<strong>${esc(b.text)}</strong>`;
+  if (b.type === 'ord') {   // 长正文和 Journal 一样只显示前几行（列表里不展开，点进去看全文）
+    const lines = b.text.split('\n'), N = bodyLines(), cut = cfg.bodyFold !== 'show' && lines.length > N;
+    t.innerHTML = (cut ? lines.slice(0, N) : lines).map((l) => richLine(l, ix.P, ix.byId)).join('<br>') + (cut ? `<br><span class="more-note">… ${lines.length - N} more ${lines.length - N === 1 ? 'line' : 'lines'}</span>` : '');
+  } else t.innerHTML = `<strong>${esc(b.text)}</strong>`;
   body.appendChild(t); r.appendChild(body);
   if (o.path && b.own && b.own !== 'INBOX' && ix.P[b.own]) {
     // 项目链只留首尾两级，中间用 … 代替；完整路径放在悬停提示里，点击进入该项目
@@ -329,6 +332,103 @@ function treeOrder(list) {
   return out;
 }
 // 概念页：名字、来源、说明（声明下的子项）、出现在哪些项目里、所有提到它的记录（按日期，保留同一天里的层级）
+// ---- 记录单页：点圆点（或选中后按 O）把一条记录单独打开来写长文 ----
+// 只编辑这一条的正文：Enter 换行，Tab / Shift+Tab 整行缩进两个空格，连按两次 Esc 回到 Journal 原处。
+// 存的还是同一条记录：第一行是记录头，后面的行在文件里是 "| " 开头的续行，格式不变
+let blockEd = null;
+function openBlock(key) {
+  const loc = find(S, key); if (!loc || loc.b.type !== 'ord') return;
+  const a = document.activeElement; if (a && a.blur && a !== document.body) a.blur();   // 先把 Journal 里正在编辑的文字提交
+  blockEd = { key, page: loc.page, esc: 0, scroll: $('#editor-wrap') ? $('#editor-wrap').scrollTop : 0 };
+  show('block', key);
+}
+function closeBlock() {
+  const ed = blockEd; if (!ed) return;
+  if (ed.ta && document.activeElement === ed.ta) ed.ta.blur();   // 触发提交
+  blockEd = null;
+  const loc = find(S, ed.key), page = loc ? loc.page : ed.page;
+  if (loc) unfoldTo(ed.key, S.pages[page] || []);
+  go(page);
+  navCur = loc ? ed.key : null; markCur();
+  const node = loc && document.querySelector(`#editor .block[data-key="${ed.key}"] > .row`);
+  if (node) node.scrollIntoView({ block: 'center' }); else if ($('#editor-wrap')) $('#editor-wrap').scrollTop = ed.scroll;
+}
+function commitBlockEd(ta, b, page) {   // 离开输入框时：和 Journal 里离开编辑一样规范化、立刻保存
+  if (readOnly || ta.readOnly || ta._t0 === ta.value) return;
+  ta._t0 = ta.value; retext(S, b); commitBlock(S, b, today()); touch(true, page);
+  if (ta.value !== b.text) ta.value = b.text;   // 规范化可能改写了引用的写法
+}
+function drawBlockPage(root, key, ix) {
+  const loc = find(S, key), wrap = el('div', 'block-page');
+  root.appendChild(wrap);
+  const back = el('button', 'mini', 'Back to journal'); tip(back, 'Back to the journal', 'Esc Esc'); back.onclick = () => closeBlock();
+  if (!loc || loc.b.type !== 'ord' || loc.b.del) {
+    wrap.append(el('p', 'muted', 'This record no longer exists.'), back);
+    return;
+  }
+  const b = loc.b, page = loc.page, own = ownerAt(S, key, page), top = el('div', 'block-top'), crumb = el('div', 'crumb block-crumb');
+  const day = el('button', 'linkish', page); day.onclick = () => closeBlock(); crumb.appendChild(day);
+  if (own !== 'INBOX' && ix.P[own]) { crumb.append(' › '); const p = el('button', 'linkish', projectPath(ix.P, own)); p.onclick = () => show('project', own); crumb.appendChild(p); }
+  if (loc.parent && loc.parent.type === 'ord') crumb.append(' › ' + refText(loc.parent).slice(0, 40));
+  top.append(crumb, el('span', 'grow'));
+  if (b.status) top.appendChild(el('span', 'status ' + b.status, b.status));
+  top.appendChild(back); wrap.appendChild(top);
+  const why = lockReason(b);
+  if (why) wrap.appendChild(el('p', 'block-note', why));
+  const ta = el('textarea', 'block-ed'); ta.spellcheck = false; ta.value = b.text; ta._t0 = b.text; ta.readOnly = !!why || readOnly;
+  ta.setAttribute('aria-label', 'Record text');
+  ta.placeholder = 'The first line is what lists and references show.';
+  wrap.appendChild(ta);
+  wrap.appendChild(el('div', 'block-hint', ta.readOnly ? 'Esc Esc to go back' : 'Enter new line · Tab / Shift+Tab indent · [[ @ # (( /date as usual · Esc Esc to go back · saved as you type'));
+  if (blockEd) blockEd.ta = ta;
+  const changed = () => { b.text = ta.value; grow(ta); touch(false, page); };
+  ta.oninput = (e) => { if (ta.readOnly) return; pairBrackets(ta, e); checkRef(ta, e, b); changed(); checkAc(b, ta); checkDate(ta); checkTag(ta); };
+  ta.addEventListener('keydown', (e) => { if (codeKeys(ta, e)) return; if (!ta.readOnly && pairKeys(ta, e)) { changed(); checkAc(b, ta); } });
+  ta.onkeydown = (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (ac && handleAcKey(e, b, ta)) return;
+    if (e.key === 'Escape') {   // 打字时手滑按一次 Esc 不会离开：0.6 秒内连按两次才回 Journal
+      e.preventDefault();
+      const now = Date.now();
+      if (blockEd && now - blockEd.esc < 600) return closeBlock();
+      if (blockEd) blockEd.esc = now;
+      return toast('Press Esc again to go back to the journal');
+    }
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); if (ta.readOnly) return;
+      indentLines(ta, e.shiftKey); changed();
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !ta.readOnly) {   // 回车换行时沿用这一行的缩进，写列表方便
+      const v = ta.value, a = v.lastIndexOf('\n', ta.selectionStart - 1) + 1, ind = v.slice(a).match(/^ */)[0];
+      if (ind) { e.preventDefault(); document.execCommand('insertText', false, '\n' + ind); changed(); }
+    }
+  };
+  ta.onblur = () => commitBlockEd(ta, b, page);
+  requestAnimationFrame(() => { grow(ta); if (!ta.isConnected) return; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+}
+// 选中的几行（或光标所在的一行）整体缩进 / 退回两个空格；用 insertText 做，浏览器自己的撤销仍然管用
+function indentLines(ta, out) {
+  const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+  const a = v.lastIndexOf('\n', s - 1) + 1, z0 = v.indexOf('\n', e > s && v[e - 1] === '\n' ? e - 1 : e), z = z0 < 0 ? v.length : z0;
+  const lines = v.slice(a, z).split('\n');
+  let ds = 0, dAll = 0;
+  const next = lines.map((l, i) => { const d = out ? -Math.min(2, l.match(/^ */)[0].length) : 2; if (i === 0) ds = d; dAll += d; return d > 0 ? '  ' + l : l.slice(-d); }).join('\n');
+  if (!dAll) return;
+  ta.setSelectionRange(a, z); document.execCommand('insertText', false, next);
+  ta.setSelectionRange(Math.max(a, s + ds), Math.max(a, e + dAll));
+}
+// 输入框里光标的位置（补全菜单放在光标下面）：用一个同样排版的隐形 div 量出来
+function caretBox(ta) {
+  const cs = getComputedStyle(ta), m = document.createElement('div');
+  for (const p of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'tabSize', 'wordSpacing']) m.style[p] = cs[p];
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', top: '0', left: '-9999px', borderStyle: 'solid' });
+  m.textContent = ta.value.slice(0, ta.selectionStart);
+  const mark = document.createElement('span'); mark.textContent = '\u200b'; m.appendChild(mark);
+  document.body.appendChild(m);
+  const r = ta.getBoundingClientRect(), y = r.top + mark.offsetTop - ta.scrollTop, x = r.left + mark.offsetLeft, lh = parseFloat(cs.lineHeight) || 22;
+  m.remove();
+  return { left: x, top: y, bottom: y + lh };
+}
 function drawConceptPage(root, id, st, ix) {
   const c = ix.C[id];
   if (!c) return root.appendChild(empty('This concept no longer exists.'));
@@ -554,34 +654,48 @@ function drawSettings(root) {
     root.appendChild(fixed);
   }
   root.appendChild(seg('Color style', 'color', [['full', 'Full'], ['soft', 'Soft'], ['mono', 'Mono']]));
-  root.appendChild(el('h2', null, 'Workflow'));
-  root.appendChild(seg('Status label', 'chip', [['date', 'Date'], ['days', 'Days'], ['none', 'None']]));
-  const row = el('div', 'set-row'), n = el('input'); n.type = 'number'; n.min = 1; n.max = 365; n.value = cfg.stale; n.id = 'stale';
-  const lab = el('label', 'set-label', 'Stale after (days)'); lab.htmlFor = 'stale';
-  n.onchange = () => { cfg.stale = Math.max(1, Math.min(365, parseInt(n.value, 10) || 7)); saveCfg(); };
-  row.append(lab, n); root.appendChild(row);
-  const qr = el('div', 'set-row'), qn = el('input'); qn.type = 'number'; qn.min = 1; qn.max = 365; qn.value = cfg.quiet; qn.id = 'quiet';
-  const ql = el('label', 'set-label', 'Quiet project after (days)'); ql.htmlFor = 'quiet';
-  qn.onchange = () => { cfg.quiet = Math.max(1, Math.min(365, parseInt(qn.value, 10) || 14)); saveCfg(); };
-  qr.append(ql, qn); root.appendChild(qr);
+  root.appendChild(el('h2', null, 'Records'));
+  root.appendChild(hint(seg('Status label', 'chip', [['date', 'Date'], ['days', 'Days'], ['none', 'None']]), 'What follows TODO, WAIT and DOING: since when, or for how many days'));
+  const lr = seg('Long records', 'bodyFold', [['fold', 'Fold'], ['show', 'Show all']]);
+  const ln = numField(lr, 'bodylines', bodyLines(), 1, 200, 'first', 'lines', (v) => { cfg.bodyLines = v; }, 10);
+  if (cfg.bodyFold === 'show') { ln.disabled = true; ln.parentNode.classList.add('off'); }
+  root.appendChild(hint(lr, 'Longer records fold in the journal and in lists. Click “… more lines” to open one.'));
+  root.appendChild(el('h2', null, 'Reminders'));
+  const sr = el('div', 'set-row'), sl = el('label', 'set-label', 'Stale tasks'); sr.appendChild(sl);
+  sl.htmlFor = numField(sr, 'stale', cfg.stale, 1, 365, 'after', 'days', (v) => { cfg.stale = v; }, 7).id;
+  root.appendChild(hint(sr, 'TODO, WAIT and DOING unchanged this long are highlighted in Working'));
+  const qr = el('div', 'set-row'), ql = el('label', 'set-label', 'Quiet projects'); qr.appendChild(ql);
+  ql.htmlFor = numField(qr, 'quiet', cfg.quiet, 1, 365, 'after', 'days', (v) => { cfg.quiet = v; }, 14).id;
+  root.appendChild(hint(qr, 'Projects with no new records this long are marked “quiet” on the Projects page'));
   root.appendChild(el('h2', null, 'Workspace'));
   const ws = el('div', 'set-row'), ch = el('button', 'btn', 'Change folder');
   ch.onclick = () => openWorkspace(() => FS.pick());
-  ws.append(el('span', 'set-label', 'Workspace'), el('span', 'chip', FS.where), ch); root.appendChild(ws);
+  ws.append(el('span', 'set-label', 'Folder'), el('span', 'chip', FS.where), ch); root.appendChild(ws);
   const bx = el('div', 'set-row'), ex = el('button', 'btn', 'Export backup');
   ex.onclick = async () => { ex.disabled = true; try { toast('Saved ' + await BK.exportFile() + ' to your downloads'); } catch (e) { toast('Export failed: ' + e.message); } ex.disabled = false; };
-  bx.append(el('span', 'set-label', 'Backup'), el('span', 'bk-note', `Daily, latest ${BK.KEEP} kept, in ${BK.where()}`), ex); root.appendChild(bx);
-  root.appendChild(el('h2', null, 'About'));
-  for (const [k, val] of [['Version', APP_VERSION], ['Data format', 'worklog-schema ' + SCHEMA], ['Storage', 'Plain text files on this computer. Nothing is sent anywhere.'], ['License', 'MIT License. Free to use and modify, no warranty.']]) {
-    const r = el('div', 'set-row'); r.append(el('span', 'set-label', k), el('span', 'set-val', val)); root.appendChild(r);
-  }
+  bx.append(el('span', 'set-label', 'Backups'), el('span', 'bk-note', `Daily, latest ${BK.KEEP} kept, in ${BK.where()}`), ex); root.appendChild(bx);
+  // 关于：只是说明，不占设置行；版本号仍然看得到
+  const about = el('p', 'set-about');
+  about.append(el('span', 'set-val', 'Worklog ' + APP_VERSION), ' · ', el('span', 'set-val', 'data format worklog-schema ' + SCHEMA), ' · ', el('span', 'set-val', 'plain text files on this computer, nothing is sent anywhere'), ' · ', el('span', 'set-val', 'MIT License, free to use and modify, no warranty'));
+  root.appendChild(about);
+}
+// 设置行下面的一行灰色说明
+function hint(row, text) { row.appendChild(el('div', 'set-hint', text)); return row; }
+// 数字输入：前后带单位文字（after [7] days），改完立刻保存；越界的值拉回范围内
+function numField(row, id, value, min, max, before, after, set, fallback) {
+  const box = el('span', 'set-num'), n = el('input'); n.type = 'number'; n.min = min; n.max = max; n.value = value; n.id = id;
+  n.onchange = () => { const v = Math.max(min, Math.min(max, parseInt(n.value, 10) || fallback)); n.value = v; set(v); saveCfg(); };
+  box.append(before, n, after); row.appendChild(box);
+  return n;
 }
 
 function drawView() { drawViewBody(); markCur(); drawCards(); }
 function drawViewBody() {
   if (view === 'journal') return;
   const root = $('#view'), ix = index(S), st = stats(S, today()), t = today();
+  if (view === 'block' && blockEd && blockEd.ta && blockEd.ta.isConnected && document.activeElement === blockEd.ta) return;   // 正在写的单页不因别处的刷新被重画（光标会丢）
   root.textContent = '';
+  if (view === 'block') return drawBlockPage(root, viewArg, ix);
   if (view === 'project') return drawProjectPage(root, viewArg, st, ix);
   if (view === 'concept') return drawConceptPage(root, viewArg, st, ix);
   const h1 = el('h1', null, view === 'tag' ? viewArg : view === 'search' ? `Search: ${viewArg}` : TITLES[view]);
@@ -699,10 +813,10 @@ function markCur() {   // 重画之后把焦点标回去
 const KEYS = [
   ['Move around', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J/K', 'Next · previous heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the screen'], ['Enter', 'Edit · fold heading'], ['N', 'Doing now (DOING) · back to TODO'], ['Esc', 'Leave editing · unselect']]],
   ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
-  ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['Alt+Shift+↑↓ J/K', 'Move record (or drag its dot)']]],
+  ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['O', 'Open the record as a page (or click its dot)'], ['Alt+Shift+↑↓ J/K', 'Move record (or drag its dot)']]],
   ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
   ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['Shift+Z', 'Collapse · expand all side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
-  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DOING → DONE'], ['Shift+Enter', 'Continuation line'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[  【【', 'Projects and concepts'], ['[["', 'Concepts only'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
+  ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DOING → DONE'], ['Shift+Enter', 'Continuation line'], ['Esc Esc', 'Record page: back to the journal'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[  【【', 'Projects and concepts'], ['[["', 'Concepts only'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
 function toggleHelp() {
   const d = $('#help');
@@ -807,6 +921,9 @@ function navKey(e) {
   if (L === 'T' && view === 'journal' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#today').click(); }
   if (L === 'E' && !e.ctrlKey && !e.shiftKey && view === 'project') { const g = $('#view .icon-btn.tasks'); if (g) { e.preventDefault(); g.click(); } return; }
   if (L === 'P' && !e.ctrlKey && !e.shiftKey && view !== 'journal') { const g = $('#view .icon-btn.grp'); if (g) { e.preventDefault(); g.click(); } return; }
+  if (e.key === 'Escape' && view === 'block' && blockEd) {   // 单页里焦点不在输入框时，同样连按两次 Esc 回 Journal
+    e.preventDefault(); const now = Date.now(); if (now - blockEd.esc < 600) return closeBlock(); blockEd.esc = now; return toast('Press Esc again to go back to the journal');
+  }
   if (e.key === 'Escape') { if (cur) { navIdx = null; navCur = null; setCur(null); } return; }
   if (!cur || tag === 'BUTTON' && e.key === 'Enter') return;
   if (e.key === 'Enter') {
@@ -832,6 +949,9 @@ function navKey(e) {
     if (view === 'journal') { const b = find(S, cur.parentNode.dataset.key); if (b && b.b.type === 'head' && b.b.proj) openCard('pj', b.b.proj); else if (b && (b.b.type === 'proj' || b.b.type === 'branch') && b.b.id) openCard('pj', b.b.id); else if (b && b.b.own && b.b.own !== 'INBOX') openCard('pj', b.b.own); }
     else if (cur._b) openCard('day', cur._b.page, cur._b.id);
     else { const n = cur.querySelector('.pj-name'); if (n && n.dataset.pj) openCard('pj', n.dataset.pj); }
+  } else if (L === 'O' && view === 'journal' && !e.ctrlKey) {   // O：把选中的记录单独打开成一页
+    const hit = find(S, cur.parentNode.dataset.key);
+    if (hit && hit.b.type === 'ord' && !hit.b.del) { e.preventDefault(); openBlock(hit.b.key); }
   } else if (L === 'O' && view !== 'journal') {
     e.preventDefault();
     const b = cur.querySelector('.goto') || cur.querySelector('.pj-name');

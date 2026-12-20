@@ -479,6 +479,23 @@
         log.push('title rename: input=' + got + ' concept -> ' + afterC + ' | esc keeps ' + afterEsc + ' | empty keeps ' + afterEmpty + ' | undo -> ' + afterUndo + ' | project renamed=' + afterP + ' restored=' + back);
         await go(D); await sleep(20);
       }
+      { // 记录单页：点圆点打开，Enter 换行、Tab 缩进、回车沿用缩进，单按一次 Esc 不走、连按两次回 Journal；长正文折叠
+        q('#add').click(); ta = act(); type(ta, 'Long note head'); ta.blur(); await sleep(20);
+        const nb = S.pages[D][S.pages[D].length - 1], bul = q(`#editor .block[data-key="${nb.key}"] > .row > .bullet`);
+        bul.click(); await sleep(40); const ed = act(), opened = view === 'block' && ed.classList.contains('block-ed');
+        const key = (k, o = {}) => { const ev = new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o)); act().dispatchEvent(ev); return ev.defaultPrevented; };
+        ed.setSelectionRange(ed.value.length, ed.value.length); document.execCommand('insertText', false, '\nsecond line\n- item');
+        key('Tab'); ed.setSelectionRange(ed.value.length, ed.value.length); key('Enter'); document.execCommand('insertText', false, '- item two'); await sleep(10);
+        key('Escape'); await sleep(10); const stay = view === 'block'; await sleep(650); key('Escape'); const stay2 = view === 'block'; key('Escape'); await sleep(40);
+        const back = view === 'journal' && q('#editor .row.cur') && q('#editor .row.cur').parentNode.dataset.key === nb.key;
+        const file = serializePage(S, D).split('\n').filter((l) => /Long note head|second line|item/.test(l)).map((l) => l.replace(/\(\([A-Za-z0-9_-]{10}\)\)/, '((ID))').trim()).join(' / ');
+        nb.text = 'Fold me\n' + Array.from({ length: 12 }, (_, i) => 'l' + (i + 2)).join('\n'); bump(S); render(); await sleep(10);
+        const v = () => q(`#editor .block[data-key="${nb.key}"] > .row .view`), shown = v().querySelectorAll(':scope > div').length, label = v().querySelector('.more-lines').textContent;
+        v().querySelector('.more-lines').click(); await sleep(10); const all = v().querySelectorAll(':scope > div').length;
+        const old = [cfg.bodyLines, cfg.bodyFold]; cfg.bodyFold = 'show'; render(); const showAll = v().querySelectorAll(':scope > div').length; cfg.bodyLines = 4; cfg.bodyFold = 'fold'; render(); const four = v().querySelectorAll(':scope > div').length; [cfg.bodyLines, cfg.bodyFold] = old; render();
+        log.push('record page: opened=' + opened + ' | one Esc stays=' + stay + ' slow second stays=' + stay2 + ' | double Esc back and selected=' + !!back + ' | file: ' + file + ' | long: ' + shown + ' lines + "' + label + '", expanded ' + all + ', 4-line setting ' + four + ', show-all ' + showAll);
+        deleteBlock(S, nb.key, today()); touch(true, D); render(); await sleep(20);
+      }
       { const n0 = S.pages[D].length; q('#add').click(); ta = act(); typeCh('['); typeCh('['); typeCh('"'); for (const ch of 'Solo Thing') typeCh(ch); await pick(/New concept/);
         const solo = S.pages[D].filter((b) => b.type === 'concept' && b.text === 'Solo Thing'), here = act(), inside = !!(here && here.closest('.block') && solo[0] && here.closest('.block').parentNode.closest('.block') && here.closest('.block').parentNode.closest('.block').dataset.key === solo[0].key);
         log.push('concept on its own line: declarations=' + solo.length + ' top-level lines added=' + (S.pages[D].length - n0) + ' cursor in a new line under it=' + inside + ' line="' + serializePage(S, D).split('\n').find((l) => l.includes('Solo Thing')).replace(/\(\([A-Za-z0-9_-]{10}\)\)/g, '((ID))').trim() + '"'); if (here && here.blur) here.blur(); await sleep(30); }
