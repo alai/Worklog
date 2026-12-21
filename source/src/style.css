@@ -642,6 +642,7 @@ button.concept-note:hover,button.concept-note:focus-visible{color:var(--accent);
 .block-crumb .linkish{border:0;background:none;padding:0;font:inherit;color:var(--muted);cursor:pointer}
 .block-crumb .linkish:hover{color:var(--accent);text-decoration:underline}
 .block-note{color:var(--muted);font-size:13px;margin:0 0 10px}
-.block-ed{display:block;width:100%;min-height:55vh;border:0;outline:none;resize:none;overflow:hidden;background:transparent;color:var(--ink);font:inherit;font-size:15px;line-height:1.75;padding:0;tab-size:2}
+/* 字体、字号、行距、颜色在打开时从 Journal 里正在编辑的记录量出来（matchJournalText），这里只是量不到时的后备 */
+.block-ed{display:block;width:100%;min-height:55vh;border:0;outline:none;resize:none;overflow:hidden;background:transparent;color:var(--ink);font:inherit;line-height:1.6;padding:0;tab-size:2}
 .block-ed::placeholder{color:var(--faint)}
 .block-hint{margin-top:14px;padding-top:8px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}

@@ -361,7 +361,7 @@ function commitBlockEd(ta, b, page) {   // 离开输入框时：和 Journal 里�
 function drawBlockPage(root, key, ix) {
   const loc = find(S, key), wrap = el('div', 'block-page');
   root.appendChild(wrap);
-  const back = el('button', 'mini', 'Back to journal'); tip(back, 'Back to the journal', 'Esc Esc'); back.onclick = () => closeBlock();
+  const back = el('button', 'btn', 'Back to journal'); tip(back, 'Back to the journal', 'Esc Esc'); back.onclick = () => closeBlock();
   if (!loc || loc.b.type !== 'ord' || loc.b.del) {
     wrap.append(el('p', 'muted', 'This record no longer exists.'), back);
     return;
@@ -378,7 +378,7 @@ function drawBlockPage(root, key, ix) {
   const ta = el('textarea', 'block-ed'); ta.spellcheck = false; ta.value = b.text; ta._t0 = b.text; ta.readOnly = !!why || readOnly;
   ta.setAttribute('aria-label', 'Record text');
   ta.placeholder = 'The first line is what lists and references show.';
-  wrap.appendChild(ta);
+  wrap.appendChild(ta); matchJournalText(ta);
   wrap.appendChild(el('div', 'block-hint', ta.readOnly ? 'Esc Esc to go back' : 'Enter new line · Tab / Shift+Tab indent · [[ @ # (( /date as usual · Esc Esc to go back · saved as you type'));
   if (blockEd) blockEd.ta = ta;
   const changed = () => { b.text = ta.value; grow(ta); touch(false, page); };
@@ -405,6 +405,19 @@ function drawBlockPage(root, key, ix) {
   };
   ta.onblur = () => commitBlockEd(ta, b, page);
   requestAnimationFrame(() => { grow(ta); if (!ta.isConnected) return; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+}
+// 单页的正文和 Journal 里正在编辑的记录一模一样：在 Journal 列表里放一个看不见的“正在编辑的记录”，
+// 量出当前主题给它的字体、字号、行距、字距、颜色，照抄到单页的输入框上。主题不用为单页另写规则，以后的新主题也自动适配
+const TEXT_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'lineHeight', 'letterSpacing', 'wordSpacing', 'fontVariantNumeric', 'fontVariantLigatures', 'fontFeatureSettings', 'fontKerning', 'textRendering', 'color'];
+function matchJournalText(ta) {
+  const list = $('#editor .list') || $('#editor'); if (!list) return;
+  const probe = el('div', 'block');
+  probe.innerHTML = '<div class="row editing"><div class="body"><textarea tabindex="-1" aria-hidden="true"></textarea></div></div>';
+  probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none';
+  list.appendChild(probe);
+  const cs = getComputedStyle(probe.querySelector('textarea'));
+  for (const p of TEXT_PROPS) if (cs[p]) ta.style[p] = cs[p];
+  probe.remove();
 }
 // 选中的几行（或光标所在的一行）整体缩进 / 退回两个空格；用 insertText 做，浏览器自己的撤销仍然管用
 function indentLines(ta, out) {

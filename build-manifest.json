@@ -13,12 +13,12 @@
   },
   "files": {
     "worklog.html": {
-      "bytes": 279731,
-      "sha256": "00ebb986442fa421cb6a450ec6c43e378bcde3d6cc50db38e71f637b84f31e4c"
+      "bytes": 281003,
+      "sha256": "d365794713cd37de0d181f0d6c5241aa4e728d3fccfdc01c86d099ab4176b7e3"
     },
     "worklog.min.html": {
-      "bytes": 194221,
-      "sha256": "fe0037b42d1d9843d1b04453f21a68603822351778abd1ea69077d1e2cf00608"
+      "bytes": 194912,
+      "sha256": "7b5e3204c52f3ba3b164b39bfd9c3a6e6278b223fc6c11effac09fd1f3ddb2f8"
     }
   }
 }

@@ -658,7 +658,8 @@ button.concept-note:hover,button.concept-note:focus-visible{color:var(--accent);
 .block-crumb .linkish{border:0;background:none;padding:0;font:inherit;color:var(--muted);cursor:pointer}
 .block-crumb .linkish:hover{color:var(--accent);text-decoration:underline}
 .block-note{color:var(--muted);font-size:13px;margin:0 0 10px}
-.block-ed{display:block;width:100%;min-height:55vh;border:0;outline:none;resize:none;overflow:hidden;background:transparent;color:var(--ink);font:inherit;font-size:15px;line-height:1.75;padding:0;tab-size:2}
+/* 字体、字号、行距、颜色在打开时从 Journal 里正在编辑的记录量出来（matchJournalText），这里只是量不到时的后备 */
+.block-ed{display:block;width:100%;min-height:55vh;border:0;outline:none;resize:none;overflow:hidden;background:transparent;color:var(--ink);font:inherit;line-height:1.6;padding:0;tab-size:2}
 .block-ed::placeholder{color:var(--faint)}
 .block-hint{margin-top:14px;padding-top:8px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
 
@@ -1872,7 +1873,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.47';
+const APP_VERSION = '0.47b';
 // cfg.theme keeps the existing light/dark/system setting. Design is independent.
 const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
 const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
@@ -3141,7 +3142,7 @@ function commitBlockEd(ta, b, page) {   // 离开输入框时：和 Journal 里�
 function drawBlockPage(root, key, ix) {
   const loc = find(S, key), wrap = el('div', 'block-page');
   root.appendChild(wrap);
-  const back = el('button', 'mini', 'Back to journal'); tip(back, 'Back to the journal', 'Esc Esc'); back.onclick = () => closeBlock();
+  const back = el('button', 'btn', 'Back to journal'); tip(back, 'Back to the journal', 'Esc Esc'); back.onclick = () => closeBlock();
   if (!loc || loc.b.type !== 'ord' || loc.b.del) {
     wrap.append(el('p', 'muted', 'This record no longer exists.'), back);
     return;
@@ -3158,7 +3159,7 @@ function drawBlockPage(root, key, ix) {
   const ta = el('textarea', 'block-ed'); ta.spellcheck = false; ta.value = b.text; ta._t0 = b.text; ta.readOnly = !!why || readOnly;
   ta.setAttribute('aria-label', 'Record text');
   ta.placeholder = 'The first line is what lists and references show.';
-  wrap.appendChild(ta);
+  wrap.appendChild(ta); matchJournalText(ta);
   wrap.appendChild(el('div', 'block-hint', ta.readOnly ? 'Esc Esc to go back' : 'Enter new line · Tab / Shift+Tab indent · [[ @ # (( /date as usual · Esc Esc to go back · saved as you type'));
   if (blockEd) blockEd.ta = ta;
   const changed = () => { b.text = ta.value; grow(ta); touch(false, page); };
@@ -3185,6 +3186,19 @@ function drawBlockPage(root, key, ix) {
   };
   ta.onblur = () => commitBlockEd(ta, b, page);
   requestAnimationFrame(() => { grow(ta); if (!ta.isConnected) return; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+}
+// 单页的正文和 Journal 里正在编辑的记录一模一样：在 Journal 列表里放一个看不见的“正在编辑的记录”，
+// 量出当前主题给它的字体、字号、行距、字距、颜色，照抄到单页的输入框上。主题不用为单页另写规则，以后的新主题也自动适配
+const TEXT_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'lineHeight', 'letterSpacing', 'wordSpacing', 'fontVariantNumeric', 'fontVariantLigatures', 'fontFeatureSettings', 'fontKerning', 'textRendering', 'color'];
+function matchJournalText(ta) {
+  const list = $('#editor .list') || $('#editor'); if (!list) return;
+  const probe = el('div', 'block');
+  probe.innerHTML = '<div class="row editing"><div class="body"><textarea tabindex="-1" aria-hidden="true"></textarea></div></div>';
+  probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none';
+  list.appendChild(probe);
+  const cs = getComputedStyle(probe.querySelector('textarea'));
+  for (const p of TEXT_PROPS) if (cs[p]) ta.style[p] = cs[p];
+  probe.remove();
 }
 // 选中的几行（或光标所在的一行）整体缩进 / 退回两个空格；用 insertText 做，浏览器自己的撤销仍然管用
 function indentLines(ta, out) {
