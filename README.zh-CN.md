@@ -1,8 +1,8 @@
-# Worklog 0.47b
+# Worklog 0.48
 
 本地、纯文本的个人项目与任务日志。一个 HTML 文件，没有服务器、没有账号，数据就是你电脑上的 Markdown 文件。
 
-## v0.47b 更新
+## v0.48 更新
 
 - **概念。** 输入 `[["`（或 `【【`）链接一个反复出现的想法、会议或文档。每个概念有自己的页面，列出说明和所有提到它的记录。
 - **在页面标题上直接改名。** 点击项目、概念、人名或标签页的标题即可改名。人名和标签改名会更新所有记录，行内代码不动，一次撤销即可还原。
@@ -12,11 +12,14 @@
 - **长文可以单独打开成一页来写。** 单击记录前的圆点，或选中后按 `O`。Enter 换行并沿用上一行的缩进，Tab / Shift+Tab 整行缩进，`[[`、`@`、`#`、`((`、`/date` 照常可用。连按两次 Esc 回到 Journal。文件格式不变。
 - **长记录默认只显示前 10 行。** 点“… N more lines”展开。在 Settings → Long records 里可以改显示行数，以及默认折叠还是全部显示。
 - **Settings 按用途分组**，每一项下面有一行简短说明。
+- **项目时间线按天阅读。** 项目页和概念页里，每一天是一个带星期的标题（一个月内还会写“3d ago”），当天的记录缩进在下面。点日期打开那一天。
+- **复制项目时间线。** 项目页或分支页上的复制按钮（或按 `Y`）会复制全部记录，按天分组并注明所属分支。贴成纯文本，贴进邮件和文档时保留格式；`Shift+Y` 复制成 Roam 格式。
+- 记录单页在各个主题下都使用和 Journal 相同的字体、字号和行距。
 
 ## 开始使用
 
-1. [下载 Worklog-0.47b.zip](https://github.com/alai/Worklog/releases/download/v0.47b/Worklog-0.47b.zip)，解压后用桌面版 **Chrome 或 Edge** 打开 `worklog.min.html`（Safari 和 Firefox 不支持读写本地文件夹）。
-2. 点 **Choose workspace folder**，选中这个 `Worklog-0.47b` 文件夹，并允许浏览器查看和修改其中的文件。
+1. [下载 Worklog-0.48.zip](https://github.com/alai/Worklog/releases/download/v0.48/Worklog-0.48.zip)，解压后用桌面版 **Chrome 或 Edge** 打开 `worklog.min.html`（Safari 和 Firefox 不支持读写本地文件夹）。
+2. 点 **Choose workspace folder**，选中这个 `Worklog-0.48` 文件夹，并允许浏览器查看和修改其中的文件。
 3. 开始写。应用第一次使用时会自动建好 `data/` 文件夹，每天的记录保存为其中的一个文件，如 `data/2026-11-15.md`。
 
 以后再打开 Worklog，如果浏览器提示重新授权，点击 **Reopen**。
@@ -36,7 +39,7 @@ Worklog 默认使用 **Original**。可以从[主题画廊](https://github.com/a
 ## 先看看演示数据
 
 `demo/` 里有一份 60 天的示例（内容为英文），包含若干项目、分支、待办和等待事项。
-打开应用后进入 **Settings → Change folder**，选 `demo` 文件夹。看完再用同样的方式选回 `Worklog-0.47b`。
+打开应用后进入 **Settings → Change folder**，选 `demo` 文件夹。看完再用同样的方式选回 `Worklog-0.48`。
 
 ## 基本用法
 
@@ -85,7 +88,7 @@ Worklog 默认使用 **Original**。可以从[主题画廊](https://github.com/a
 
 构建需要 Node 22 或以上。在 `source/` 中执行 `npm ci` 安装锁定版本的工具，再执行 `npm run build`，即可在 `source/dist/` 生成两版 HTML。运行应用本身不需要 Node 或这些依赖。
 
-`npm test` 会构建并检查两版产物，包括隔离数据上的读写、序列化、撤销/重做及备份恢复；浏览器测试需要 Chrome、Edge 或 Playwright Chromium。`npm run package -- 0.47b <输出目录>` 会先构建并通过全部检查，再生成含两版 HTML 和源码的发布包；不会上传到 GitHub。
+`npm test` 会构建并检查两版产物，包括隔离数据上的读写、序列化、撤销/重做及备份恢复；浏览器测试需要 Chrome、Edge 或 Playwright Chromium。`npm run package -- 0.48 <输出目录>` 会先构建并通过全部检查，再生成含两版 HTML 和源码的发布包；不会上传到 GitHub。
 
 ## 许可证
 

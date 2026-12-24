@@ -50,6 +50,15 @@ function openBtn(label, fn, cls) {
   j.onclick = (e) => { e.stopPropagation(); fn(); };
   return j;
 }
+// 按天分组的列表（项目页 Records、概念页 Mentions）里的日期行：今年只写月-日，往年写全；后面是星期，30 天内再加“3d ago”。
+// 日期本身加粗、颜色深一档（写在里层，主题给 .day 定的字体照样生效）；点日期打开那一天的 Journal
+function dayHead(iso) {
+  const [y, m, d] = iso.split('-').map(Number), t = today(), ago = Math.round((Date.UTC(...t.split('-').map((v, i) => i === 1 ? v - 1 : +v)) - Date.UTC(y, m - 1, d)) / 864e5);
+  const h = el('div', 'day'); h.dataset.day = iso; h.title = 'Open ' + iso + ' in the journal'; h.onclick = () => go(iso);
+  h.appendChild(el('span', 'day-d', (iso.slice(0, 4) === t.slice(0, 4) ? iso.slice(5) : iso) + ' ' + WEEK[new Date(y, m - 1, d).getDay()]));
+  if (ago >= 0 && ago <= 30) h.appendChild(el('span', 'day-ago', ago === 0 ? 'today' : ago === 1 ? 'yesterday' : ago + 'd ago'));
+  return h;
+}
 function recLine(b, ix, o = {}) {
   const r = el('div', 'rec' + (b.del ? ' deleted' : '') + (o.stale ? ' stale' : ''));
   const shown = o.dateOf || b.date; r.appendChild(el('span', 'rec-date', o.short ? shown.slice(5) : shown));
@@ -243,7 +252,10 @@ function drawProjectPage(root, id, st, ix) {
   for (const c of chain.slice(0, -1)) { const b = el('button', 'link', c.name); b.onclick = () => show('project', c.id); crumb.append(el('span', null, ' / '), b); }
   root.appendChild(crumb);
   const head = pjHead(id, st, ix, false, null, false), decl = el('button', 'mini', 'Open in journal');
-  head.classList.add('page'); head.querySelector('.goto').remove(); decl.onclick = () => go(p.date, ix.byId[id].key); head.append(decl, sortBtn('pageOrder', true));
+  head.classList.add('page'); head.querySelector('.goto').remove(); decl.onclick = () => go(p.date, ix.byId[id].key);
+  const cp = el('button', 'icon-btn copy'); cp.innerHTML = $('#copy').innerHTML; cp.setAttribute('aria-label', 'Copy the timeline as text');   // 复制这个项目（分支）的时间线，图标和 Journal 的复制按钮同一个
+  tip(cp, 'Copy the timeline as text', 'Y'); cp.onclick = () => copyProject(id, false, cp);
+  head.append(decl, cp, sortBtn('pageOrder', true));
   const nm = head.querySelector('.pj-name'), pb = ix.byId[id] && find(S, ix.byId[id].key);   // 页面标题：点一下就地改名
   if (pb) { nm.classList.add('renamable'); nm.title = 'Click to rename'; nm.onclick = (e) => { e.stopPropagation(); editTitle(nm, pb.b); }; }
   root.appendChild(head);
@@ -267,8 +279,8 @@ function drawProjectPage(root, id, st, ix) {
   list.sort((a, b) => byDay(a, b) || tree.get(a)[0] - tree.get(b)[0]);   // 同一天里按 Journal 的原始顺序，父项在前
   let day = null;
   for (const b of list) {
-    if (b.date !== day) root.appendChild(el('div', 'day', day = b.date));
-    const r = recLine(b, ix, { path: b.own !== id }), lv = tree.get(b)[1]; r.firstChild.remove();
+    if (b.date !== day) root.appendChild(dayHead(day = b.date));
+    const r = recLine(b, ix, { path: b.own !== id }), lv = tree.get(b)[1]; r.firstChild.remove(); r.classList.add('dayed');
     if (lv) { r.classList.add('nest'); r.style.setProperty('--lv', Math.min(lv, 8)); }
     root.appendChild(r);
   }
@@ -481,8 +493,8 @@ function drawConceptPage(root, id, st, ix) {
   list.sort((a, b) => byDay(a, b) || tree.get(a)[0] - tree.get(b)[0]);
   let day = null;
   for (const b of list) {
-    if (b.date !== day) root.appendChild(el('div', 'day', day = b.date));
-    const r = recLine(b, ix, { path: true }), lv = tree.get(b)[1]; r.firstChild.remove();
+    if (b.date !== day) root.appendChild(dayHead(day = b.date));
+    const r = recLine(b, ix, { path: true }), lv = tree.get(b)[1]; r.firstChild.remove(); r.classList.add('dayed');
     if (lv) { r.classList.add('nest'); r.style.setProperty('--lv', Math.min(lv, 8)); }
     root.appendChild(r);
   }
@@ -827,7 +839,7 @@ const KEYS = [
   ['Move around', [['J  ↓', 'Next item'], ['K  ↑', 'Previous item'], ['Shift+J/K', 'Next · previous heading'], ['g g', 'First item'], ['Shift+G', 'Last item'], ['Shift+M', 'Middle of the screen'], ['Enter', 'Edit · fold heading'], ['N', 'Doing now (DOING) · back to TODO'], ['Esc', 'Leave editing · unselect']]],
   ['Go to', [...NAV.map(([, label], i) => [`${i + 1}  Ctrl+Shift+${label[0]}`, label]), ['/', 'Search'], ['?', 'This help']]],
   ['Journal', [['H  L  ←  →', 'Previous · next day'], ['Shift+H/L', 'Skip to days with records'], ['T', 'Today'], ['D', 'Pick a date'], ['Z', 'Collapse · expand all'], ['Y', 'Copy as text'], ['O', 'Open the record as a page (or click its dot)'], ['Alt+Shift+↑↓ J/K', 'Move record (or drag its dot)']]],
-  ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
+  ['Lists and projects', [['O', 'Open in journal · project page'], ['R', 'Show references (↩)'], ['S', 'Reverse time order'], ['P', 'Group by project'], ['Z', 'Collapse · expand all'], ['E', 'Project page: events only'], ['Y', 'Project page: copy the timeline'], ['H  L', 'Project page: previous · next'], ['T  W', 'Working: widen one column'], ['X', 'Working: filter by names and tags (Shift+click a tag: must include)']]],
   ['Side cards and more', [['Shift+click', 'Open a link on the side'], ['Shift+O', 'Open the selection on the side'], ['Shift+F', 'Hide · show side cards'], ['Shift+Z', 'Collapse · expand all side cards'], ['F', 'Collapse · expand left sidebar'], ['Cmd+Z', 'Undo (Ctrl+Z on Windows)'], ['Cmd+Shift+Z', 'Redo']]],
   ['While editing', [['Cmd+Enter', 'Cycle TODO → WAIT → DOING → DONE'], ['Shift+Enter', 'Continuation line'], ['Esc Esc', 'Record page: back to the journal'], ['Tab  Shift+Tab', 'Indent · outdent'], ['[[  【【', 'Projects and concepts'], ['[["', 'Concepts only'], ['@  #', 'Suggest names and tags'], ['((', 'Reference another record'], ['`', 'Inline code'], ['/date', 'Insert a date']]]
 ];
@@ -928,7 +940,8 @@ function navKey(e) {
     e.preventDefault(); const dir = L === 'H' || e.key === 'ArrowLeft' ? -1 : 1;
     return void (e.shiftKey ? jumpDay(dir) : stepDay(dir));
   }
-  if (L === 'Y' && view === 'journal' && !e.ctrlKey) { e.preventDefault(); return void copyJournal(e.shiftKey); }   // Shift+Y：Roam 格式（隐藏功能，只在快捷键上）
+  if (L === 'Y' && view === 'journal' && !e.ctrlKey) { e.preventDefault(); return void copyJournal(e.shiftKey); }
+  if (L === 'Y' && view === 'project' && !e.ctrlKey) { e.preventDefault(); return void copyProject(viewArg, e.shiftKey, $('#view .icon-btn.copy')); }   // 项目页：复制时间线（Shift+Y：Roam 格式）   // Shift+Y：Roam 格式（隐藏功能，只在快捷键上）
   if (L === 'X' && view === 'working' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void wfToggle(); }
   if ((L === 'T' || L === 'W') && view === 'working' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void workOnly(L === 'T' ? 'TODO' : 'WAIT'); }
   if (L === 'T' && view === 'journal' && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); return void $('#today').click(); }

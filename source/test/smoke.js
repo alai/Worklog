@@ -496,6 +496,13 @@
         log.push('record page: opened=' + opened + ' | one Esc stays=' + stay + ' slow second stays=' + stay2 + ' | double Esc back and selected=' + !!back + ' | file: ' + file + ' | long: ' + shown + ' lines + "' + label + '", expanded ' + all + ', 4-line setting ' + four + ', show-all ' + showAll);
         deleteBlock(S, nb.key, today()); touch(true, D); render(); await sleep(20);
       }
+      { // 项目页复制时间线：按天分组、同一天里的层级、分支注明；Roam 格式；隐藏任务时只复制剩下的
+        const st = stats(S, today()), pid = st.tops.find((k) => st.N[k].kids.length) || st.tops[0];
+        const r = exportProject(pid, false), lines = r.text.split('\n'), rr = exportProject(pid, true);
+        const old = cfg.pageEvents; cfg.pageEvents = true; const rh = exportProject(pid, false); cfg.pageEvents = old;
+        show('project', pid); await sleep(20); const btn = !!q('#view .pj-head.page .icon-btn.copy'); await go(D); await sleep(10);
+        log.push('project copy: n=' + r.n + ' head=' + JSON.stringify(lines.slice(0, 2).map((l) => l.replace(/\d{4}-\d{2}-\d{2}/g, 'DATE'))) + ' day lines=' + lines.filter((l) => /^\d{4}-\d{2}-\d{2} \w{3}$/.test(l)).length + ' nested=' + lines.filter((l) => /^    •/.test(l)).length + ' branch notes=' + lines.filter((l) => /  \(.+\)$/.test(l)).length + ' | roam days=' + rr.text.split('\n').filter((l) => /^- \[\[/.test(l)).length + ' | events only n=' + rh.n + ' hidden=' + rh.hiddenTasks + ' | button=' + btn + ' html li=' + (r.html.match(/<li>/g) || []).length);
+      }
       { const n0 = S.pages[D].length; q('#add').click(); ta = act(); typeCh('['); typeCh('['); typeCh('"'); for (const ch of 'Solo Thing') typeCh(ch); await pick(/New concept/);
         const solo = S.pages[D].filter((b) => b.type === 'concept' && b.text === 'Solo Thing'), here = act(), inside = !!(here && here.closest('.block') && solo[0] && here.closest('.block').parentNode.closest('.block') && here.closest('.block').parentNode.closest('.block').dataset.key === solo[0].key);
         log.push('concept on its own line: declarations=' + solo.length + ' top-level lines added=' + (S.pages[D].length - n0) + ' cursor in a new line under it=' + inside + ' line="' + serializePage(S, D).split('\n').find((l) => l.includes('Solo Thing')).replace(/\(\([A-Za-z0-9_-]{10}\)\)/g, '((ID))').trim() + '"'); if (here && here.blur) here.blur(); await sleep(30); }

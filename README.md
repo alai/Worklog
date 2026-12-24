@@ -1,10 +1,10 @@
-# Worklog 0.47b
+# Worklog 0.48
 
 A local, plain-text journal for projects and tasks. One HTML file, no server, no account. Your data is a folder of Markdown files on your own computer.
 
 中文说明见 [README.zh-CN.md](README.zh-CN.md).
 
-## What’s new in v0.47b
+## What’s new in v0.48
 
 - **Concepts.** Type `[["` (or `【【`) to link a recurring idea, meeting or document. Each concept has a page with its description and every record that mentions it.
 - **Rename from the page title.** Click the title of a project, concept, person or tag page to rename it. Renaming a person or tag updates every record, leaves inline code alone, and undoes in one step.
@@ -14,11 +14,14 @@ A local, plain-text journal for projects and tasks. One HTML file, no server, no
 - **Write long notes on a page of their own.** Click a record’s dot, or select it and press `O`. Enter starts a new line and keeps the indent, Tab and Shift+Tab indent whole lines, and `[[`, `@`, `#`, `((` and `/date` work as usual. Press Esc twice to return to the journal. The file format does not change.
 - **Long records show their first 10 lines.** Click “… N more lines” to expand one. Settings → Long records sets the number of lines and whether long records start collapsed or expanded.
 - **Settings are grouped by what they affect**, with a short note under each one.
+- **Project timelines read by day.** On project pages and concept pages, each day is a heading with its weekday (and “3d ago” within a month), and that day’s records are indented beneath it. Click a date to open that day.
+- **Copy a project’s timeline.** The copy button on a project or branch page (or `Y`) copies every record, grouped by day, with branch names noted. It pastes as plain text, or with formatting in email and documents; `Shift+Y` copies for Roam.
+- The record page uses the same font, size and line spacing as the journal in every theme.
 
 ## Getting started
 
-1. [Download Worklog-0.47b.zip](https://github.com/alai/Worklog/releases/download/v0.47b/Worklog-0.47b.zip), unzip it, and open `worklog.min.html` in desktop **Chrome or Edge**. Safari and Firefox cannot read and write local folders, so they are not supported.
-2. Click **Choose workspace folder**, select this `Worklog-0.47b` folder, and allow the browser to view and edit files in it.
+1. [Download Worklog-0.48.zip](https://github.com/alai/Worklog/releases/download/v0.48/Worklog-0.48.zip), unzip it, and open `worklog.min.html` in desktop **Chrome or Edge**. Safari and Firefox cannot read and write local folders, so they are not supported.
+2. Click **Choose workspace folder**, select this `Worklog-0.48` folder, and allow the browser to view and edit files in it.
 3. Start writing. The app creates a `data/` folder on first use and saves each day as one file there, for example `data/2026-11-15.md`.
 
 If Chrome or Edge prompts for folder access again when you open Worklog, click **Reopen**.
@@ -38,7 +41,7 @@ In **Settings → Appearance → Theme**, click the folder icon and select **Ref
 ## Try the demo data first
 
 `demo/` holds 60 days of sample records: several projects with branches, to-dos and waiting items.
-In the app, go to **Settings → Change folder** and select the `demo` folder. Switch back the same way by selecting `Worklog-0.47b`.
+In the app, go to **Settings → Change folder** and select the `demo` folder. Switch back the same way by selecting `Worklog-0.48`.
 
 ## Basics
 

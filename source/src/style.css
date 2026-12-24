@@ -294,7 +294,7 @@ footer{display:flex;gap:12px;padding:3px 16px;border-top:1px solid var(--line);f
 .jmore{border:0;background:none;padding:0 4px;margin-top:5px;border-radius:9px;font-size:11px;line-height:18px;color:var(--faint);cursor:pointer;flex:none}
 .jmore:hover{color:var(--ink);background:var(--soft)}
 header .icon-btn.foldall{margin-left:-6px}
-#copy.done{color:var(--accent)}
+#copy.done,.icon-btn.copy.done{color:var(--accent)}
 .bullet.grip::after{content:'';position:absolute;inset:-8px -7px}
 .block.dragging{opacity:.4}
 body.reordering,body.reordering *{cursor:grabbing!important;user-select:none}
@@ -497,7 +497,11 @@ button.concept-note:hover,button.concept-note:focus-visible{color:var(--accent);
 .crumb{font-size:12px;color:var(--faint);margin-bottom:4px}
 .link{border:0;background:transparent;padding:0;color:var(--muted);font-size:12px}.link:hover{text-decoration:underline}
 .pj-head.page{margin-bottom:10px;padding-left:0}.pj-head.page .pj-name{font-size:17px;flex-basis:100%;margin-bottom:2px}.pj-head.page .mini.act{opacity:1}
-.day{font-family:var(--mono);font-size:12px;color:var(--faint);margin:10px 0 2px 6px}
+.day{font-family:var(--mono);font-size:12px;color:var(--faint);margin:14px 0 3px 6px;cursor:pointer;width:fit-content}
+.day-d{font-weight:600;color:var(--ink2)}   /* 日期行是分组标题：日期加粗加深，下面的记录缩进 */
+.day-ago{margin-left:8px}
+.day:hover .day-d{text-decoration:underline}
+.rec.dayed{margin-left:22px}
 .pjlink,.ref[data-pj]{cursor:pointer}.pjlink:hover{text-decoration:underline}
 .btn.small{height:26px;font-size:12px;font-weight:400;padding:0 10px}
 #view h1 .pj-count{font-weight:400;color:var(--faint);font-size:14px;margin-left:-6px}

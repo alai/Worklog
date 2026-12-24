@@ -14,6 +14,9 @@ A local, plain-text journal for projects and tasks. One HTML file, no server, no
 - **Write long notes on a page of their own.** Click a record’s dot, or select it and press `O`. Enter starts a new line and keeps the indent, Tab and Shift+Tab indent whole lines, and `[[`, `@`, `#`, `((` and `/date` work as usual. Press Esc twice to return to the journal. The file format does not change.
 - **Long records show their first 10 lines.** Click “… N more lines” to expand one. Settings → Long records sets the number of lines and whether long records start collapsed or expanded.
 - **Settings are grouped by what they affect**, with a short note under each one.
+- **Project timelines read by day.** On project pages and concept pages, each day is a heading with its weekday (and “3d ago” within a month), and that day’s records are indented beneath it. Click a date to open that day.
+- **Copy a project’s timeline.** The copy button on a project or branch page (or `Y`) copies every record, grouped by day, with branch names noted. It pastes as plain text, or with formatting in email and documents; `Shift+Y` copies for Roam.
+- The record page uses the same font, size and line spacing as the journal in every theme.
 
 ## Getting started
 

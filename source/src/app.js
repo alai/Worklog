@@ -9,7 +9,7 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 let S = newState(), cur = today(), readOnly = false, rendering = false, ac = null, origin = null;
 let showSide = false, prevLines = new Set(), view = 'journal', viewArg = null;
-const APP_VERSION = '0.47b';
+const APP_VERSION = '0.48';
 // cfg.theme keeps the existing light/dark/system setting. Design is independent.
 const DESIGNS = Object.assign(Object.create(null), { original: 'Original' });
 const currentDesign = () => Object.prototype.hasOwnProperty.call(DESIGNS, cfg.design) ? cfg.design : 'original';
@@ -201,23 +201,13 @@ function exportJournal(roam) {
     for (const b of bs) {
       if (b.del || b.type === 'raw' || (b.type === 'ord' && !hasContent(b))) continue;
       n++;
-      let first, rest = [], strong = false, hlines = null, lines0 = '';
-      if (b.type === 'head') { const path = ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'); first = roam ? `[[${path.split(' / ').join('/')}]]` : path; strong = true; }
-      else if (b.type === 'concept') { first = (roam ? `[[${b.text}]]` : b.text) + ' (new concept)'; strong = true; }
-      else if (b.type === 'proj' || b.type === 'branch') { const path = b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text; first = (roam ? `[[${path.split(' / ').join('/')}]]` : path) + (b.type === 'proj' ? ' (new project)' : ' (new branch)'); strong = true; }
-      else {
-        const src = b.text.split('\n'), lines = src.map((l) => exportLine(l, roam, ix));
-        first = lines0 = lines[0]; rest = lines.slice(1);
-        if (!roam) hlines = src.map((l) => exportLine(l, false, ix, true));
-        if (b.status) first = (roam ? (b.status === 'DONE' ? '{{[[DONE]]}} ' : b.status === 'WAIT' ? '{{[[TODO]]}} #WAIT ' : b.status === 'DOING' ? '{{[[TODO]]}} #DOING ' : '{{[[TODO]]}} ') : `[${b.status}${b.status === 'WAIT' && b.statusDate ? ' since ' + b.statusDate.slice(5) : ''}] `) + first;
-      }
+      const { first, rest, strong, hlines, lines0 } = exportParts(b, roam, ix);
       const pad = roam ? '    '.repeat(depth) : '  '.repeat(depth);
       txt.push(roam ? `${pad}- ${first}` : `${pad}${strong ? '■' : '•'} ${first}`);
       for (const r of rest) txt.push(roam ? `${pad}    ${r}` : `${pad}  ${r}`);   // 续行跟在同一条下面
       let kids = '';
       if (b.children.length) { if (jFold.has(b.key)) hidden += hiddenCount(b.children); else kids = walk(b.children, depth + 1); }
-      const body = hlines ? esc(first.slice(0, first.length - lines0.length)) + hlines.join('<br>') : esc(first);   // 状态前缀 + 带格式的正文
-      items.push(`<li>${strong ? `<b>${body}</b>` : body}${kids}</li>`);
+      items.push(`<li>${partsHtml(first, strong, hlines, lines0)}${kids}</li>`);
     }
     return items.length ? `<ul>${items.join('')}</ul>` : '';
   };
@@ -227,14 +217,72 @@ function exportJournal(roam) {
   const text = roam ? txt.join('\n') : `${title}\n\n${txt.join('\n')}`;
   return { n, hidden, text, html: `<p><b>${esc(title)}</b></p>${ul}`, sel: !!sel };
 }
+// 一条记录导出成什么样：首行（带状态前缀）、续行、是否加粗（项目标题、声明）、给邮件用的 HTML 行
+function exportParts(b, roam, ix) {
+    let first, rest = [], strong = false, hlines = null, lines0 = '';
+    if (b.type === 'head') { const path = ix.P[b.proj] ? projectPath(ix.P, b.proj) : (b.label || 'unknown project'); first = roam ? `[[${path.split(' / ').join('/')}]]` : path; strong = true; }
+    else if (b.type === 'concept') { first = (roam ? `[[${b.text}]]` : b.text) + ' (new concept)'; strong = true; }
+    else if (b.type === 'proj' || b.type === 'branch') { const path = b.id && ix.P[b.id] ? projectPath(ix.P, b.id) : b.text; first = (roam ? `[[${path.split(' / ').join('/')}]]` : path) + (b.type === 'proj' ? ' (new project)' : ' (new branch)'); strong = true; }
+    else {
+      const src = b.text.split('\n'), lines = src.map((l) => exportLine(l, roam, ix));
+      first = lines0 = lines[0]; rest = lines.slice(1);
+      if (!roam) hlines = src.map((l) => exportLine(l, false, ix, true));
+      if (b.status) first = (roam ? (b.status === 'DONE' ? '{{[[DONE]]}} ' : b.status === 'WAIT' ? '{{[[TODO]]}} #WAIT ' : b.status === 'DOING' ? '{{[[TODO]]}} #DOING ' : '{{[[TODO]]}} ') : `[${b.status}${b.status === 'WAIT' && b.statusDate ? ' since ' + b.statusDate.slice(5) : ''}] `) + first;
+    }
+    return { first, rest, strong, hlines, lines0 };
+}
+const partsHtml = (first, strong, hlines, lines0) => { const body = hlines ? esc(first.slice(0, first.length - lines0.length)) + hlines.join('<br>') : esc(first); return strong ? `<b>${body}</b>` : body; };   // 状态前缀 + 带格式的正文
+// ---- 复制项目（或分支）的时间线：和页面上的 Records 一样按天分组、保留同一天里的层级；分支里的记录后面注明是哪个分支 ----
+function exportProject(id, roam) {
+  const st = stats(S, today()), ix = index(S), p = st.N[id]; if (!p) return { n: 0 };
+  const recs = []; for (const [k] of subtree(id, st)) for (const b of ix.byProj.get(k) || []) if (!b.del) recs.push(b);
+  const hide = !!cfg.pageEvents, list = hide ? recs.filter((b) => !b.status) : recs.slice(), newer = newest('pageOrder', true), byDay = newer ? byDateDesc : byDateAsc;
+  if (!list.length) return { n: 0 };
+  list.sort(byDay); const tree = treeOrder(list); list.sort((a, b) => byDay(a, b) || tree.get(a)[0] - tree.get(b)[0]);
+  const path = projectPath(ix.P, id), dates = list.map((b) => b.date).sort(), span = dates[0] === dates[dates.length - 1] ? dates[0] : `${dates[0]} → ${dates[dates.length - 1]}`;
+  const sub = (b) => { if (b.own === id || !ix.P[b.own]) return ''; const full = projectPath(ix.P, b.own); return full.startsWith(path + ' / ') ? full.slice(path.length + 3) : full; };   // 分支：只写这一层下面的路径
+  const meta = `${list.length} ${list.length === 1 ? 'record' : 'records'} · ${span}${hide ? ' · tasks left out' : ''}`;
+  const txt = roam ? [] : [path, meta, ''], html = [`<p><b>${esc(path)}</b><br>${esc(meta)}</p>`];
+  let day = null, stack = [];   // stack：HTML 里正在开着的各层 <ul>
+  const close = (to) => { while (stack.length > to) { html.push('</li></ul>'); stack.pop(); } };
+  for (const b of list) {
+    if (b.date !== day) {
+      close(0); day = b.date;
+      const [y, m, d] = day.split('-').map(Number), title = `${day} ${WEEK[new Date(y, m - 1, d).getDay()]}`;
+      if (roam) txt.push(`- ${roamDate(day)}`); else txt.push((txt.length > 3 ? '\n' : '') + title);
+      html.push(`<p><b>${esc(title)}</b></p>`);
+    }
+    const lv = tree.get(b)[1], { first, rest, strong, hlines, lines0 } = exportParts(b, roam, ix), br = sub(b);
+    const tail = br ? (roam ? ` [[${projectPath(ix.P, b.own).split(' / ').join('/')}]]` : `  (${br})`) : '';
+    const pad = roam ? '    '.repeat(lv + 1) : '  '.repeat(lv + 1);
+    txt.push(roam ? `${pad}- ${first}${tail}` : `${pad}${strong ? '■' : '•'} ${first}${tail}`);
+    for (const r of rest) txt.push(roam ? `${pad}    ${r}` : `${pad}  ${r}`);
+    if (lv + 1 > stack.length) { while (stack.length < lv + 1) { html.push('<ul><li>'); stack.push(1); } }
+    else { close(lv + 1); html.push('</li><li>'); }
+    html.push(partsHtml(first, strong, hlines, lines0) + (br ? ` <span style="color:#888">· ${esc(br)}</span>` : ''));
+  }
+  close(0);
+  return { n: list.length, text: txt.join('\n'), html: html.join(''), hiddenTasks: hide ? recs.length - list.length : 0 };
+}
+// 写进剪贴板：纯文本，再附一份 HTML（贴进邮件、文档时保留粗体和层级）；Roam 只写纯文本
+async function toClipboard(r, roam) {
+  if (!roam && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([r.text], { type: 'text/plain' }), 'text/html': new Blob([r.html], { type: 'text/html' }) })]);
+  else await navigator.clipboard.writeText(r.text);
+}
+function flashDone(btn) { if (!btn) return; btn.classList.add('done'); clearTimeout(btn._t); btn._t = setTimeout(() => btn.classList.remove('done'), 1500); }
+async function copyProject(id, roam, btn) {
+  const r = exportProject(id, roam);
+  if (!r.n) return toast('Nothing to copy on this page');
+  try { await toClipboard(r, roam); } catch (e) { return toast('Could not copy: ' + e.message); }
+  flashDone(btn);
+  toast(`${roam ? 'Copied for Roam' : 'Copied the timeline'} · ${r.n} ${r.n === 1 ? 'record' : 'records'}${r.hiddenTasks ? ` · ${r.hiddenTasks} hidden tasks left out` : ''}`);
+  return r;
+}
 async function copyJournal(roam) {
   const r = exportJournal(roam);
   if (!r.n) return toast('Nothing to copy on this page');
-  try {
-    if (!roam && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([r.text], { type: 'text/plain' }), 'text/html': new Blob([r.html], { type: 'text/html' }) })]);
-    else await navigator.clipboard.writeText(r.text);
-  } catch (e) { return toast('Could not copy: ' + e.message); }
-  const btn = $('#copy'); btn.classList.add('done'); clearTimeout(btn._t); btn._t = setTimeout(() => btn.classList.remove('done'), 1500);
+  try { await toClipboard(r, roam); } catch (e) { return toast('Could not copy: ' + e.message); }
+  flashDone($('#copy'));
   toast(`${roam ? 'Copied for Roam' : 'Copied as text'} · ${r.n} ${r.n === 1 ? 'record' : 'records'}${r.sel ? ' (selected block)' : ''}${r.hidden ? ` · ${r.hidden} folded left out` : ''}`);
   return r;
 }

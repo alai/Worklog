@@ -100,6 +100,37 @@
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); ta2.value = bb.text; 
     } else for (const k of ['index_rebuild_with_concepts', 'journal_render_with_concepts', 'view_concept_page_33_mentions', 'keystroke_concept_menu']) R[k] = 'n/a';
   }
+  // ---- 0.47 新加的：长记录、记录单页、项目时间线复制、设置页；以及每次存设置都会跑的 applyTheme ----
+  {
+    // F：动作本身 + 到下一帧画出来（样式、排版、绘制都算进去），更接近手感
+    const F = async (name, fn) => { try { const t = performance.now(); fn(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); R[name] = +(performance.now() - t).toFixed(1); } catch (e) { R[name] = 'n/a'; } await sleep(30); };
+    T('saveCfg', () => saveCfg(), 20);
+    T('applyTheme', () => applyTheme(), 20);
+    { const v = q('#nav') || document.body, ev = new PointerEvent('pointermove', { clientX: 400, clientY: 300, bubbles: true, pointerType: 'mouse' }); T('pointermove_handlers', () => v.dispatchEvent(ev), 500); }
+    await go(day); await sleep(30);
+    await F('frame_journal_day', () => render());
+    // 这一天前 20 条记录各加 40 行正文
+    const L = []; const wl = (l) => { for (const x of l) { if (L.length < 20 && x.type === 'ord' && x.text) L.push([x, x.text]); wl(x.children); } }; wl(S.pages[day]);
+    for (const [x] of L) x.text += '\n' + Array.from({ length: 40 }, (_, i) => `line ${i} of a long note with @Mandy and #meeting`).join('\n');
+    bump(S);
+    T('journal_render_20_long_records', () => render(), 10);
+    await F('frame_journal_20_long_records', () => render());
+    if (has('openBlock')) {
+      await F('frame_record_page_open', () => openBlock(L[0][0].key));
+      const ed = q('.block-ed'); ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length);
+      T('record_page_keystroke_41_lines', () => { ed.value += 'x'; ed.setSelectionRange(ed.value.length, ed.value.length); ed.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'x' })); }, 30);
+      await F('frame_record_page_keystroke', () => { ed.value += 'y'; ed.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'y' })); });
+      await F('frame_record_page_close', () => closeBlock());
+    } else for (const k of ['frame_record_page_open', 'record_page_keystroke_41_lines', 'frame_record_page_keystroke', 'frame_record_page_close']) R[k] = 'n/a';
+    for (const [x, t] of L) x.text = t; bump(S); render(); await sleep(30);
+    const st2 = stats(S, today()), ix2 = index(S); let big = null, bn = 0;
+    for (const k of st2.tops) { const n = subtree(k, st2).reduce((a, [id]) => a + (ix2.byProj.get(id) || []).length, 0); if (n > bn) { bn = n; big = k; } }
+    R.biggest_project_records = bn;
+    await F('frame_project_page_biggest', () => show('project', big));
+    if (has('exportProject')) T('export_project_timeline_biggest', () => exportProject(big, false), 3); else R.export_project_timeline_biggest = 'n/a';
+    await F('frame_settings', () => show('settings'));
+    await go(day); await sleep(30);
+  }
 } catch (e) { R.ERROR = String(e && e.stack || e); }
 const out = document.createElement('pre'); out.id = R.ERROR ? 'ERR' : 'SMOKE'; out.textContent = Object.entries(R).map(([k, v]) => k.padEnd(30) + ' ' + v).join('\n'); document.body.appendChild(out);
 })();
